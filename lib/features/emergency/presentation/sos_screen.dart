@@ -3,14 +3,18 @@ import 'package:flutter/services.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 
 import '../../../core/location/location_service.dart';
+import '../../../core/native/native_bridge.dart';
 import '../../../core/theme/app_theme.dart';
 import '../../../core/widgets/ui.dart';
 import '../../localization/localization.dart';
+import '../../mesh_network/application/mesh_controller.dart';
+import '../../mesh_network/presentation/mesh_panel.dart';
 import '../../profile/data/profile_repository.dart';
 import '../data/sos_repository.dart';
 
-/// Phase 1: TEST MODE. A message is stored on this phone and goes nowhere.
-/// The screen must never suggest that rescuers have been notified.
+/// The SOS message is a TEST that goes to nearby phones only. The call and SMS
+/// buttons open the phone's own apps. The screen must never suggest that
+/// rescuers have been notified.
 class SosScreen extends ConsumerStatefulWidget {
   const SosScreen({super.key});
 
@@ -26,19 +30,52 @@ class _SosScreenState extends ConsumerState<SosScreen> {
   Future<void> _create() async {
     final t = ref.read(trProvider);
     setState(() => _saving = true);
-    var ok = true;
+    var key = 'sos.saved';
     try {
       // A message without coordinates is still better than none.
       final fix = ref.read(locationProvider).valueOrNull;
-      await ref.read(sosRepositoryProvider).createTest(_type, fix);
+      final name = ref.read(profileProvider).valueOrNull?.name.trim() ?? '';
+      final message = await ref
+          .read(sosRepositoryProvider)
+          .createTest(_type, fix, name.isEmpty ? 'TEST' : 'TEST, $name');
       ref.invalidate(sosMessagesProvider);
+      if (ref.read(meshProvider).peers.isNotEmpty) {
+        await ref.read(meshProvider.notifier).broadcast(message);
+        key = 'sos.passed';
+      }
     } catch (e) {
-      debugPrint('SOS message was not saved: $e');
-      ok = false;
+      debugPrint('SOS message failed: $e');
+      key = 'common.error';
     }
     if (!mounted) return;
     setState(() => _saving = false);
-    showMessage(context, t(ok ? 'sos.saved' : 'common.error'));
+    showMessage(context, t(key));
+  }
+
+  Future<void> _open(Future<bool> Function(NativeBridge) action) async {
+    final t = ref.read(trProvider);
+    final ok = await action(ref.read(nativeBridgeProvider));
+    if (!ok && mounted) showMessage(context, t('sos.no_app'));
+  }
+
+  Future<void> _dialRescue() async {
+    final t = ref.read(trProvider);
+    final yes = await showDialog<bool>(
+      context: context,
+      builder: (dialog) => AlertDialog(
+        title: const Text('112'),
+        content: Text(t('sos.dial_confirm')),
+        actions: [
+          TextButton(
+              onPressed: () => Navigator.pop(dialog, false),
+              child: Text(t('common.cancel'))),
+          TextButton(
+              onPressed: () => Navigator.pop(dialog, true),
+              child: Text(t('sos.open_dialer'))),
+        ],
+      ),
+    );
+    if (yes == true) await _open((n) => n.dial('112'));
   }
 
   @override
@@ -68,15 +105,18 @@ class _SosScreenState extends ConsumerState<SosScreen> {
       body: ListView(
         padding: const EdgeInsets.fromLTRB(20, 8, 20, 32),
         children: [
-          NoticeBox(t('sos.test_mode'),
-              color: AppColors.emergency, icon: Icons.science_outlined),
           NoticeBox(t('sos.real_help'),
               color: AppColors.emergency, icon: Icons.call),
-          const SizedBox(height: 8),
+          OutlinedButton.icon(
+            onPressed: _dialRescue,
+            icon: const Icon(Icons.call),
+            label: Text(t('sos.dial')),
+          ),
+          const SizedBox(height: 14),
           AppCard(
             child:
                 Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
-              Text(t('sos.position'), style: text.titleMedium),
+              Text(t('sos.position')),
               const SizedBox(height: 6),
               SelectableText(status, style: text.titleLarge),
               if (fix != null)
@@ -112,8 +152,34 @@ class _SosScreenState extends ConsumerState<SosScreen> {
           const SizedBox(height: 12),
           if (profile != null && profile.hasEmergencyContact)
             AppCard(
-              child: Text(t('sos.contact',
-                  {'n': profile.contactName, 'p': profile.contactPhone})),
+              child: Column(
+                  crossAxisAlignment: CrossAxisAlignment.start,
+                  children: [
+                    Text(t('sos.contact', {
+                      'n': profile.contactName,
+                      'p': profile.contactPhone,
+                    })),
+                    Wrap(spacing: 8, children: [
+                      TextButton.icon(
+                        onPressed: () =>
+                            _open((n) => n.dial(profile.contactPhone)),
+                        icon: const Icon(Icons.call),
+                        label: Text(t('sos.call')),
+                      ),
+                      TextButton.icon(
+                        onPressed: () => _open((n) => n.sms(
+                            profile.contactPhone,
+                            t('sos.sms', {
+                              'w': t('sos.$_type'),
+                              'c': fix == null
+                                  ? t('loc.unknown')
+                                  : '${fix.coordinates} https://maps.google.com/?q=${fix.lat.toStringAsFixed(5)},${fix.lng.toStringAsFixed(5)}',
+                            }))),
+                        icon: const Icon(Icons.sms_outlined),
+                        label: Text(t('sos.sms_button')),
+                      ),
+                    ]),
+                  ]),
             )
           else
             NoticeBox(t('rec.contact')),
@@ -126,7 +192,11 @@ class _SosScreenState extends ConsumerState<SosScreen> {
                 onSelected: (_) => setState(() => _type = type),
               ),
           ]),
-          const SizedBox(height: 20),
+          SectionTitle(t('sos.mesh')),
+          NoticeBox(t('sos.test_mode'),
+              color: AppColors.warning, icon: Icons.science_outlined),
+          const MeshPanel(),
+          const SizedBox(height: 24),
           Center(
             child: SizedBox(
               width: 190,
@@ -149,8 +219,12 @@ class _SosScreenState extends ConsumerState<SosScreen> {
               Padding(
                 padding: const EdgeInsets.only(bottom: 8),
                 child: AppCard(
-                  child: Text(
-                      '${formatDateTime(m.time)}  ·  ${t('sos.${m.type}')}\n${t('sos.status.${m.status}')}'),
+                  child: Text([
+                    '${formatDateTime(m.time)}  ·  ${t('sos.${m.type}')}',
+                    if (m.incoming && m.text.isNotEmpty) m.text,
+                    if (m.coordinates != null) m.coordinates!,
+                    t('sos.status.${m.status}'),
+                  ].join('\n')),
                 ),
               ),
           ],

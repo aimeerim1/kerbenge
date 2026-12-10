@@ -1,15 +1,22 @@
+import 'dart:async';
 import 'dart:io';
 
 import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:safetoo/core/location/location_service.dart';
+import 'package:safetoo/core/native/native_bridge.dart';
 import 'package:safetoo/core/network/connectivity_service.dart';
+import 'package:safetoo/features/authentication/data/auth.dart';
+import 'package:safetoo/features/community/data/hazard_reports.dart';
 import 'package:safetoo/features/emergency/data/sos_repository.dart';
 import 'package:safetoo/features/equipment/data/equipment_repository.dart';
 import 'package:safetoo/features/maps/data/offline_map_service.dart';
+import 'package:safetoo/features/marketplace/data/booking_repository.dart';
 import 'package:safetoo/features/marketplace/data/service_repository.dart';
 import 'package:safetoo/features/marketplace/domain/service_offer.dart';
+import 'package:safetoo/features/navigation/data/trip_controller.dart';
+import 'package:safetoo/features/navigation/domain/trip.dart';
 import 'package:safetoo/features/packages/data/package_repository.dart';
 import 'package:safetoo/features/packages/domain/package_calculator.dart';
 import 'package:safetoo/features/profile/data/profile_repository.dart';
@@ -105,6 +112,9 @@ class FakeLocationService implements LocationService {
   @override
   Future<LocationFix> current() async =>
       throw const LocationException(LocationProblem.denied);
+
+  @override
+  Stream<LocationFix> watch(String notificationText) => const Stream.empty();
 }
 
 class FakeSettingsRepository implements SettingsRepository {
@@ -133,18 +143,165 @@ class FakePackageRepository implements PackageRepository {
 }
 
 class FakeSosRepository implements SosRepository {
+  FakeSosRepository([this.sender = 'aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa']);
+  final String sender;
   final List<SosMessage> messages = [];
 
+  SosMessage _with(SosMessage m, String status) => SosMessage(
+      id: m.id,
+      senderId: m.senderId,
+      type: m.type,
+      time: m.time,
+      status: status,
+      expires: m.expires,
+      text: m.text,
+      lat: m.lat,
+      lng: m.lng,
+      hops: m.hops);
+
   @override
-  Future<void> createTest(String type, LocationFix? fix) async =>
-      messages.add(SosMessage(
-          id: '${messages.length}',
-          type: type,
-          time: DateTime(2026, 7, 15),
-          status: statusCreated));
+  Future<String> senderId() async => sender;
+
+  @override
+  Future<SosMessage> createTest(
+      String type, LocationFix? fix, String text) async {
+    final now = DateTime.now();
+    final m = SosMessage(
+        id: (messages.length + 1).toRadixString(16).padLeft(32, sender[0]),
+        senderId: sender,
+        type: type,
+        time: now,
+        status: statusCreated,
+        expires: now.add(const Duration(hours: 24)),
+        text: text);
+    messages.add(m);
+    return m;
+  }
+
+  @override
+  Future<bool> saveReceived(SosMessage m) async {
+    if (messages.any((x) => x.id == m.id)) return false;
+    messages.add(m);
+    return true;
+  }
+
+  @override
+  Future<void> setStatus(String id, String status, {String? from}) async {
+    final i = messages.indexWhere((m) => m.id == id);
+    if (i >= 0 && (from == null || messages[i].status == from)) messages[i] = _with(messages[i], status);
+  }
 
   @override
   Future<List<SosMessage>> loadAll() async => [...messages];
+}
+
+class FakeAuthRepository implements AuthRepository {
+  Session? session = const Session.asGuest();
+
+  @override
+  Future<Session?> restore() async => session;
+
+  @override
+  Future<Session> register(String name, String login, String password) async =>
+      session = Session(name: name, login: login);
+
+  @override
+  Future<Session> signIn(String login, String password) async =>
+      throw const AuthException('wrong');
+
+  @override
+  Future<Session> guest() async => session = const Session.asGuest();
+
+  @override
+  Future<void> signOut() async => session = null;
+
+  @override
+  Future<void> deleteAccount() async => session = null;
+}
+
+/// Connects to another fake, like two phones next to each other.
+class FakeNativeBridge implements NativeBridge {
+  final events = StreamController<MeshEvent>.broadcast();
+  FakeNativeBridge? other;
+  bool started = false;
+
+  @override
+  Future<int?> battery() async => 71;
+
+  @override
+  Future<bool> dial(String number) async => true;
+
+  @override
+  Future<bool> sms(String number, String body) async => true;
+
+  @override
+  Future<bool> meshPermissions() async => true;
+
+  @override
+  Future<void> meshStart(String name) async {
+    started = true;
+    final peer = other;
+    if (peer != null && peer.started) {
+      events.add(const MeshEvent('connected', 'peer', 'b|Two'));
+      peer.events.add(const MeshEvent('connected', 'peer', 'a|One'));
+    }
+  }
+
+  @override
+  Future<void> meshStop() async => started = false;
+
+  @override
+  Future<bool> meshSend(String id, String text) async {
+    final peer = other;
+    if (peer == null || !peer.started) return false;
+    peer.events.add(MeshEvent('message', 'peer', text));
+    return true;
+  }
+
+  @override
+  Stream<MeshEvent> get meshEvents => events.stream;
+}
+
+class FakeBookingRepository implements BookingRepository {
+  final List<Booking> all = [];
+
+  @override
+  Future<List<Booking>> loadAll() async => [...all];
+
+  @override
+  Future<void> add(String serviceId, DateTime date) async => all
+      .add(Booking(id: '${all.length}', serviceId: serviceId, date: date));
+
+  @override
+  Future<void> cancel(String id) async => all.removeWhere((b) => b.id == id);
+}
+
+class FakeTripRepository implements TripRepository {
+  @override
+  Future<void> start(Trip trip) async {}
+
+  @override
+  Future<void> addPoint(Trip trip) async {}
+
+  @override
+  Future<void> finish(Trip trip) async {}
+
+  @override
+  Future<Trip?> loadOpen() async => null;
+
+  @override
+  Future<List<TripSummary>> history() async => [];
+}
+
+class FakeHazardRepository implements HazardRepository {
+  @override
+  Future<List<HazardReport>> loadAll() async => [];
+
+  @override
+  Future<void> add(HazardReport report, {String? photo}) async {}
+
+  @override
+  Future<void> delete(HazardReport report) async {}
 }
 
 class FakeOfflineMaps implements OfflineMapService {
@@ -160,12 +317,23 @@ class FakeOfflineMaps implements OfflineMapService {
 }
 
 class Fakes {
+  Fakes([String sender = 'aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa'])
+      : sos = FakeSosRepository(sender);
+
   final profile = FakeProfileRepository();
   final equipment = FakeEquipmentRepository();
   final packages = FakePackageRepository();
-  final sos = FakeSosRepository();
+  final FakeSosRepository sos;
+  final auth = FakeAuthRepository();
+  final native = FakeNativeBridge();
+  final bookings = FakeBookingRepository();
 
   List<Override> get overrides => [
+        authRepositoryProvider.overrideWithValue(auth),
+        nativeBridgeProvider.overrideWithValue(native),
+        bookingRepositoryProvider.overrideWithValue(bookings),
+        tripRepositoryProvider.overrideWithValue(FakeTripRepository()),
+        hazardRepositoryProvider.overrideWithValue(FakeHazardRepository()),
         profileRepositoryProvider.overrideWithValue(profile),
         equipmentRepositoryProvider.overrideWithValue(equipment),
         packageRepositoryProvider.overrideWithValue(packages),
@@ -182,12 +350,14 @@ class Fakes {
 }
 
 /// Shows [child] on a tall screen, so that nothing has to be scrolled.
-Future<void> pumpApp(WidgetTester tester, Fakes fakes, Widget child) async {
-  tester.view.physicalSize = const Size(800, 3600);
+Future<void> pumpApp(WidgetTester tester, Fakes fakes, Widget child,
+    {Size size = const Size(800, 5200)}) async {
+  tester.view.physicalSize = size;
   tester.view.devicePixelRatio = 1;
   addTearDown(tester.view.reset);
   await tester.pumpWidget(
-      ProviderScope(overrides: fakes.overrides, child: child));
+      ProviderScope(
+          key: UniqueKey(), overrides: fakes.overrides, child: child));
   await settle(tester);
 }
 

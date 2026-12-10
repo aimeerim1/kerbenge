@@ -1,4 +1,4 @@
-/// SQLite schema, version 1.
+/// SQLite schema, version 2.
 ///
 /// Phase 1 reads and writes: app_settings, tourist_profiles,
 /// emergency_contacts, equipment, weather_cache, risk_assessments,
@@ -6,7 +6,12 @@
 /// The other tables are created now so that Phase 2-3 need no migration.
 library;
 
-const int schemaVersion = 1;
+const int schemaVersion = 2;
+
+/// Changes since version 1.
+const List<String> schemaV2 = [
+  'ALTER TABLE bookings ADD COLUMN trip_date INTEGER',
+];
 
 const List<String> schemaV1 = [
   'CREATE TABLE app_settings (key TEXT PRIMARY KEY, value TEXT NOT NULL)',

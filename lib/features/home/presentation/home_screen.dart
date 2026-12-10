@@ -5,9 +5,10 @@ import '../../../core/location/location_service.dart';
 import '../../../core/network/connectivity_service.dart';
 import '../../../core/theme/app_theme.dart';
 import '../../../core/widgets/ui.dart';
-import '../../emergency/presentation/sos_screen.dart';
 import '../../localization/localization.dart';
 import '../../maps/presentation/offline_maps_screen.dart';
+import '../../navigation/data/trip_controller.dart';
+import '../../navigation/presentation/hike_screen.dart';
 import '../../profile/data/profile_repository.dart';
 import '../../risk_assessment/application/risk_providers.dart';
 import '../../routes/data/route_repository.dart';
@@ -16,6 +17,7 @@ import '../../routes/presentation/route_detail_screen.dart';
 import '../../weather/data/weather_repository.dart';
 import '../../weather/presentation/weather_card.dart';
 import 'app_shell.dart';
+import 'today_hero.dart';
 
 /// The route whose weather and warnings are shown on the home screen.
 const String featuredRouteId = 'ala_kul';
@@ -30,6 +32,8 @@ class HomeScreen extends ConsumerWidget {
     final routes = ref.watch(routesProvider);
     final name = profile?.name.trim() ?? '';
 
+    final hiking = ref.watch(tripProvider).valueOrNull != null;
+
     return RefreshIndicator(
       onRefresh: () async {
         ref.invalidate(onlineProvider);
@@ -37,46 +41,43 @@ class HomeScreen extends ConsumerWidget {
         await ref.read(weatherProvider(featuredRouteId).future);
       },
       child: ListView(
-        padding: const EdgeInsets.fromLTRB(20, 16, 20, 32),
+        padding: const EdgeInsets.only(bottom: 32),
         children: [
+          AsyncBody<List<MountainRoute>>(
+            value: routes,
+            onRetry: () => ref.invalidate(routesProvider),
+            skeletonHeight: 470,
+            builder: (list) => TodayHero(routes: list),
+          ),
+          Padding(
+            padding: const EdgeInsets.symmetric(horizontal: 20),
+            child: Column(
+              crossAxisAlignment: CrossAxisAlignment.stretch,
+              children: [
+          const SizedBox(height: 16),
+          if (hiking) ...[
+            FilledButton.icon(
+              onPressed: () => openScreen(context, const HikeScreen()),
+              icon: const Icon(Icons.hiking),
+              label: Text(t('hike.open')),
+            ),
+            const SizedBox(height: 12),
+          ],
           Text(
             name.isEmpty
                 ? t('home.hello')
                 : t('home.hello_name', {'name': name}),
-            style: Theme.of(context)
-                .textTheme
-                .headlineMedium
-                ?.copyWith(fontWeight: FontWeight.w800),
+            style: Theme.of(context).textTheme.headlineMedium,
           ),
-          const SizedBox(height: 4),
-          Text(t('home.subtitle')),
-          const SizedBox(height: 14),
+          const SizedBox(height: 8),
           const _StatusChips(),
-          const SizedBox(height: 14),
-          SizedBox(
-            width: double.infinity,
-            child: FilledButton.icon(
-              key: const Key('home_sos'),
-              style: FilledButton.styleFrom(
-                backgroundColor: AppColors.emergency,
-                foregroundColor: Colors.white,
-                minimumSize: const Size(48, 60),
-              ),
-              onPressed: () => openScreen(context, const SosScreen()),
-              icon: const Icon(Icons.sos),
-              label: Text(t('sos.test_title')),
-            ),
+          const SizedBox(height: 8),
+          OutlinedButton.icon(
+            onPressed: () => openScreen(context, const OfflineMapsScreen()),
+            icon: const Icon(Icons.download_for_offline_outlined),
+            label: Text(t('home.offline_maps')),
           ),
-          const SizedBox(height: 10),
-          SizedBox(
-            width: double.infinity,
-            child: OutlinedButton.icon(
-              onPressed: () => openScreen(context, const OfflineMapsScreen()),
-              icon: const Icon(Icons.download_for_offline_outlined),
-              label: Text(t('home.offline_maps')),
-            ),
-          ),
-          if (profile != null && !profile.isFilled) ...[
+          if (profile != null && profile.fillNeeded) ...[
             const SizedBox(height: 14),
             AppCard(
               onTap: () => ref.read(tabProvider.notifier).state = 4,
@@ -109,6 +110,9 @@ class HomeScreen extends ConsumerWidget {
           ),
           SectionTitle(t('home.recommended')),
           const _Recommended(),
+              ],
+            ),
+          ),
         ],
       ),
     );

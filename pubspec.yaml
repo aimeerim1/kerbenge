@@ -1,7 +1,7 @@
 name: safetoo
 description: SafeToo - mountain tourism safety assistant for Kyrgyzstan (hackathon MVP).
 publish_to: none
-version: 0.1.0+1
+version: 0.2.0+2
 
 environment:
   # maplibre_gl 0.28.x needs Flutter 3.44+ / Dart 3.12+.
@@ -13,10 +13,13 @@ dependencies:
     sdk: flutter
   flutter_localizations:
     sdk: flutter
+  crypto: ^3.0.3
   flutter_riverpod: ^2.6.1
   flutter_secure_storage: ^10.3.1
   geolocator: ^14.0.3
+  geolocator_android: any
   http: ^1.2.0
+  image_picker: ^1.1.0
   maplibre_gl: ^0.28.1
   path: ^1.9.0
   sqflite: ^2.4.0
@@ -31,3 +34,16 @@ flutter:
   assets:
     - assets/data/
     - assets/map/
+    - assets/images/
+  fonts:
+    - family: Golos
+      fonts:
+        - asset: assets/fonts/GolosText-400.ttf
+        - asset: assets/fonts/GolosText-600.ttf
+          weight: 600
+        - asset: assets/fonts/GolosText-700.ttf
+          weight: 700
+    - family: Display
+      fonts:
+        - asset: assets/fonts/FiraCondensed-700.ttf
+          weight: 700

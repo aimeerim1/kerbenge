@@ -3,6 +3,7 @@ import 'dart:async';
 import 'package:flutter/foundation.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:geolocator/geolocator.dart';
+import 'package:geolocator_android/geolocator_android.dart';
 
 /// Localization keys: `loc.<name>`.
 enum LocationProblem { disabled, denied, deniedForever, noSignal }
@@ -21,12 +22,14 @@ class LocationFix {
     required this.lng,
     required this.accuracyM,
     required this.time,
+    this.altitudeM,
   });
 
   final double lat;
   final double lng;
   final double accuracyM;
   final DateTime time;
+  final double? altitudeM;
 
   String get coordinates =>
       '${lat.toStringAsFixed(5)}, ${lng.toStringAsFixed(5)}';
@@ -37,6 +40,10 @@ abstract class LocationService {
 
   /// Asks for permission if needed. Throws [LocationException].
   Future<LocationFix> current();
+
+  /// Positions during a hike. Keeps working with the screen off, with a
+  /// permanent notification.
+  Stream<LocationFix> watch(String notificationText);
 }
 
 class GeolocatorLocationService implements LocationService {
@@ -44,6 +51,28 @@ class GeolocatorLocationService implements LocationService {
 
   static bool _granted(LocationPermission p) =>
       p == LocationPermission.always || p == LocationPermission.whileInUse;
+
+  static LocationFix _toFix(Position p) => LocationFix(
+        lat: p.latitude,
+        lng: p.longitude,
+        accuracyM: p.accuracy,
+        time: p.timestamp,
+        altitudeM: p.altitude,
+      );
+
+  @override
+  Stream<LocationFix> watch(String notificationText) =>
+      Geolocator.getPositionStream(
+        locationSettings: AndroidSettings(
+          accuracy: LocationAccuracy.high,
+          distanceFilter: 8,
+          foregroundNotificationConfig: ForegroundNotificationConfig(
+            notificationTitle: 'SafeToo',
+            notificationText: notificationText,
+            enableWakeLock: true,
+          ),
+        ),
+      ).map(_toFix);
 
   @override
   Future<bool> hasPermission() async {
@@ -77,12 +106,7 @@ class GeolocatorLocationService implements LocationService {
           timeLimit: Duration(seconds: 25),
         ),
       );
-      return LocationFix(
-        lat: p.latitude,
-        lng: p.longitude,
-        accuracyM: p.accuracy,
-        time: p.timestamp,
-      );
+      return _toFix(p);
     } on LocationException {
       rethrow;
     } catch (e) {

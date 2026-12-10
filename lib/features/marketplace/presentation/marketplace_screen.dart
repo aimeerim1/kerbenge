@@ -3,10 +3,12 @@ import 'package:flutter_riverpod/flutter_riverpod.dart';
 
 import '../../../core/widgets/ui.dart';
 import '../../localization/localization.dart';
+import '../data/booking_repository.dart';
 import '../data/service_repository.dart';
 import '../domain/service_offer.dart';
+import 'bookings_screen.dart';
 
-/// Phase 1: catalogue and filter. Booking is Phase 3.
+/// Catalogue with a filter and demo bookings.
 class MarketplaceScreen extends ConsumerStatefulWidget {
   const MarketplaceScreen({super.key});
 
@@ -16,6 +18,28 @@ class MarketplaceScreen extends ConsumerStatefulWidget {
 
 class _MarketplaceScreenState extends ConsumerState<MarketplaceScreen> {
   String? _category;
+
+  Future<void> _book(ServiceOffer offer) async {
+    final t = ref.read(trProvider);
+    final now = DateTime.now();
+    final date = await showDatePicker(
+      context: context,
+      initialDate: now,
+      firstDate: now,
+      lastDate: now.add(const Duration(days: 365)),
+      helpText: t('booking.date'),
+    );
+    if (date == null) return;
+    var key = 'booking.saved';
+    try {
+      await ref.read(bookingRepositoryProvider).add(offer.id, date);
+      ref.invalidate(bookingsProvider);
+    } catch (e) {
+      debugPrint('Booking was not saved: $e');
+      key = 'common.error';
+    }
+    if (mounted) showMessage(context, t(key));
+  }
 
   static IconData _icon(String category) => switch (category) {
         'guide' => Icons.hiking,
@@ -46,6 +70,12 @@ class _MarketplaceScreenState extends ConsumerState<MarketplaceScreen> {
             Text(t('tab.market'), style: text.headlineMedium),
             const SizedBox(height: 12),
             NoticeBox(t('market.demo')),
+            OutlinedButton.icon(
+              onPressed: () => openScreen(context, const BookingsScreen()),
+              icon: const Icon(Icons.event_available),
+              label: Text(t('booking.mine')),
+            ),
+            const SizedBox(height: 12),
             Wrap(spacing: 8, children: [
               ChoiceChip(
                 label: Text(t('explore.all')),
@@ -90,6 +120,12 @@ class _MarketplaceScreenState extends ConsumerState<MarketplaceScreen> {
                                       Text(s.provider),
                                       const DemoBadge(),
                                     ]),
+                                const SizedBox(height: 10),
+                                FilledButton(
+                                  key: Key('book_${s.id}'),
+                                  onPressed: () => _book(s),
+                                  child: Text(t('booking.book')),
+                                ),
                               ]),
                         ),
                       ]),

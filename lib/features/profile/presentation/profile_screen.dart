@@ -4,7 +4,10 @@ import 'package:flutter_riverpod/flutter_riverpod.dart';
 
 import '../../../core/theme/app_theme.dart';
 import '../../../core/widgets/ui.dart';
+import '../../authentication/data/auth.dart';
 import '../../localization/localization.dart';
+import '../../marketplace/presentation/bookings_screen.dart';
+import '../../navigation/presentation/trips_screen.dart';
 import '../../settings/settings_controller.dart';
 import '../data/profile_repository.dart';
 import '../domain/tourist_profile.dart';
@@ -18,7 +21,7 @@ class ProfileScreen extends ConsumerWidget {
         value: ref.watch(profileProvider),
         onRetry: () => ref.invalidate(profileProvider),
         // A new key rebuilds the form after the data is deleted.
-        builder: (p) => _ProfileForm(p, key: ValueKey(p.isFilled)),
+        builder: (p) => _ProfileForm(p, key: ValueKey('${p.isFilled}${p.name}')),
       );
 }
 
@@ -127,6 +130,8 @@ class _ProfileFormState extends ConsumerState<_ProfileForm> {
             Column(crossAxisAlignment: CrossAxisAlignment.stretch, children: [
           Text(t('tab.profile'),
               style: Theme.of(context).textTheme.headlineMedium),
+          gap,
+          const _AccountCard(),
           gap,
           TextFormField(
             key: const Key('profile_name'),
@@ -277,4 +282,76 @@ class _ProfileFormState extends ConsumerState<_ProfileForm> {
           if (v != null) onChanged(v);
         },
       );
+}
+
+class _AccountCard extends ConsumerWidget {
+  const _AccountCard();
+
+  @override
+  Widget build(BuildContext context, WidgetRef ref) {
+    final t = ref.watch(trProvider);
+    final session = ref.watch(authProvider).valueOrNull;
+    if (session == null) return const SizedBox.shrink();
+
+    Future<void> run(Future<void> Function() action) async {
+      try {
+        await action();
+      } catch (_) {
+        if (context.mounted) showMessage(context, t('common.error'));
+      }
+    }
+
+    Future<void> deleteAccount() async {
+      final yes = await showDialog<bool>(
+        context: context,
+        builder: (dialog) => AlertDialog(
+          title: Text(t('auth.delete')),
+          content: Text(t('auth.delete_confirm')),
+          actions: [
+            TextButton(
+                onPressed: () => Navigator.pop(dialog, false),
+                child: Text(t('common.cancel'))),
+            TextButton(
+                onPressed: () => Navigator.pop(dialog, true),
+                child: Text(t('common.delete'))),
+          ],
+        ),
+      );
+      if (yes == true) {
+        await run(() => ref.read(authProvider.notifier).deleteAccount());
+      }
+    }
+
+    return AppCard(
+      child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
+        Text(session.guest ? t('auth.is_guest') : session.name,
+            style: Theme.of(context).textTheme.titleLarge),
+        Text(session.guest ? t('auth.guest_note') : session.login),
+        const SizedBox(height: 8),
+        Wrap(spacing: 4, children: [
+          TextButton.icon(
+              onPressed: () => openScreen(context, const TripsScreen()),
+              icon: const Icon(Icons.hiking),
+              label: Text(t('trips.title'))),
+          TextButton.icon(
+              onPressed: () => openScreen(context, const BookingsScreen()),
+              icon: const Icon(Icons.event_available),
+              label: Text(t('booking.mine'))),
+          TextButton.icon(
+              key: const Key('sign_out'),
+              onPressed: () =>
+                  run(() => ref.read(authProvider.notifier).signOut()),
+              icon: const Icon(Icons.logout),
+              label: Text(t(session.guest ? 'auth.register' : 'auth.signout'))),
+          if (!session.guest)
+            TextButton.icon(
+                style: TextButton.styleFrom(
+                    foregroundColor: AppColors.emergency),
+                onPressed: deleteAccount,
+                icon: const Icon(Icons.delete_outline),
+                label: Text(t('auth.delete'))),
+        ]),
+      ]),
+    );
+  }
 }

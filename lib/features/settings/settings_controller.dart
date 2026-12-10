@@ -7,7 +7,7 @@ import '../../core/database/app_database.dart';
 const List<String> supportedLanguages = ['ru', 'ky', 'en'];
 
 class AppSettings {
-  const AppSettings({this.language = 'ru', this.theme = ThemeMode.system});
+  const AppSettings({this.language = 'ru', this.theme = ThemeMode.dark});
 
   final String language;
   final ThemeMode theme;
@@ -36,7 +36,7 @@ class SqliteSettingsRepository implements SettingsRepository {
       language: supportedLanguages.contains(map['language'])
           ? map['language']!
           : 'ru',
-      theme: ThemeMode.values.asNameMap()[map['theme']] ?? ThemeMode.system,
+      theme: ThemeMode.values.asNameMap()[map['theme']] ?? ThemeMode.dark,
     );
   }
 

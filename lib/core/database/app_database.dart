@@ -17,8 +17,15 @@ class AppDatabase {
         path,
         version: schemaVersion,
         onConfigure: (db) => db.execute('PRAGMA foreign_keys = ON'),
+        onUpgrade: (db, from, _) async {
+          if (from < 2) {
+            for (final statement in schemaV2) {
+              await db.execute(statement);
+            }
+          }
+        },
         onCreate: (db, _) async {
-          for (final statement in schemaV1) {
+          for (final statement in [...schemaV1, ...schemaV2]) {
             await db.execute(statement);
           }
         },

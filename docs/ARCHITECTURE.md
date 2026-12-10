@@ -42,8 +42,12 @@ routes.json ─┐
 
 ## База данных
 
-`lib/core/database/schema.dart`: все 18 таблиц из ТЗ и `app_settings`. Phase 1 использует девять, остальные созданы заранее для Phase 2 и 3.
+`lib/core/database/schema.dart`, версия 2: все 18 таблиц из ТЗ и `app_settings`. Таблицы `users`, `routes`, `route_points`, `service_providers` и `services` ждут backend.
 
-## Куда добавлять следующие модули
+## Android-часть
 
-`navigation`, `safe_return`, `battery`, `mesh_network`, `community`, `authentication` - новые папки в `lib/features`. Для SafeMesh таблица `sos_messages` уже содержит все поля ТЗ. Статусы `created_local`, `sent_local`, `delivered_server` должны оставаться раздельными.
+`tool/android/MainActivity.kt`: батарея, набор номера, SMS и SafeMesh. `tool/bootstrap` копирует её в сгенерированную папку `android/`. Dart обращается к ней через `lib/core/native/native_bridge.dart`.
+
+## SafeMesh
+
+Телефоны одновременно объявляют себя и ищут других. Соединение запрашивает тот, чей идентификатор меньше. Статусы раздельные: `created_local` (создано), `sent_local` (передано), `received_peer` (другой телефон подтвердил), `incoming` (чужое). Ни один не означает, что сообщение получили спасатели. Сообщение живёт 24 часа и передаётся не более чем через три телефона. Передача не подписана: отправителя подделать можно, поэтому для реального использования нужны подписи.

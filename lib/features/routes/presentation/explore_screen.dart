@@ -100,7 +100,7 @@ class _RouteCard extends ConsumerWidget {
       child: InkWell(
         onTap: () => openScreen(context, RouteDetailScreen(routeId: route.id)),
         child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
-          MountainArt(seed: route.id, height: 120),
+          MountainArt(seed: route.id, height: 150),
           Padding(
             padding: const EdgeInsets.all(16),
             child:

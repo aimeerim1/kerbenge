@@ -37,6 +37,23 @@ class TouristProfile {
   /// Never written to SQLite: kept in the Android Keystore-backed storage.
   final String passport;
 
+  TouristProfile withName(String value) => TouristProfile(
+        name: value,
+        age: age,
+        experience: experience,
+        fitness: fitness,
+        altitude: altitude,
+        hasGuide: hasGuide,
+        groupSize: groupSize,
+        contactName: contactName,
+        contactPhone: contactPhone,
+        passport: passport,
+      );
+
   bool get isFilled => name.trim().isNotEmpty;
+  /// Registration fills in the name only; the contact shows that the form
+  /// itself has been used.
+  bool get fillNeeded => !isFilled || !hasEmergencyContact;
+
   bool get hasEmergencyContact => contactPhone.trim().isNotEmpty;
 }

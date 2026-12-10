@@ -1,5 +1,3 @@
-import 'dart:math' as math;
-
 import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 
@@ -33,6 +31,11 @@ String formatNumber(double v) =>
 
 String _two(int n) => n.toString().padLeft(2, '0');
 String formatTime(DateTime t) => '${_two(t.hour)}:${_two(t.minute)}';
+/// 6 h 40 min -> "6:40".
+String formatClock(Duration d) =>
+    '${d.isNegative ? '-' : ''}${d.abs().inHours}:${_two(d.abs().inMinutes % 60)}';
+
+String formatDate(DateTime t) => '${_two(t.day)}.${_two(t.month)}.${t.year}';
 String formatDateTime(DateTime t) =>
     '${_two(t.day)}.${_two(t.month)}.${t.year} ${formatTime(t)}';
 
@@ -57,7 +60,7 @@ class SectionTitle extends StatelessWidget {
                 style: Theme.of(context)
                     .textTheme
                     .titleLarge
-                    ?.copyWith(fontWeight: FontWeight.w700)),
+                    ?.copyWith(fontSize: 28)),
           ),
           if (trailing != null) trailing!,
         ]),
@@ -211,10 +214,12 @@ class AsyncBody<T> extends ConsumerWidget {
       );
 }
 
-/// Drawn mountain illustration. It stands in for photographs until the team
-/// adds licensed ones, and it needs no internet.
+/// An illustration of a route. It was generated for SafeToo and works offline;
+/// it is not a photograph of the place.
 class MountainArt extends StatelessWidget {
   const MountainArt({super.key, required this.seed, this.height = 150});
+
+  /// Route id.
   final String seed;
   final double height;
 
@@ -222,46 +227,50 @@ class MountainArt extends StatelessWidget {
   Widget build(BuildContext context) => SizedBox(
         height: height,
         width: double.infinity,
-        child: CustomPaint(painter: _MountainPainter(seed)),
+        child: Image.asset(
+          'assets/images/route_$seed.jpg',
+          fit: BoxFit.cover,
+          errorBuilder: (_, _, _) => const ColoredBox(color: AppColors.night),
+        ),
       );
 }
 
-class _MountainPainter extends CustomPainter {
-  _MountainPainter(this.seed);
-  final String seed;
+/// Large condensed headline.
+class BigText extends StatelessWidget {
+  const BigText(this.text, {super.key, this.size = 44, this.color});
+  final String text;
+  final double size;
+  final Color? color;
 
   @override
-  void paint(Canvas canvas, Size size) {
-    final number = seed.codeUnits.fold(7, (a, b) => (a * 31 + b) & 0xFFFF);
-    final random = math.Random(number);
-    final rect = Offset.zero & size;
-    canvas.drawRect(
-        rect,
-        Paint()
-          ..shader = const LinearGradient(
-            begin: Alignment.topCenter,
-            end: Alignment.bottomCenter,
-            colors: [AppColors.mountainBlue, Color(0xFFDCE9F2)],
-          ).createShader(rect));
+  Widget build(BuildContext context) => Text(text,
+      style: TextStyle(
+          fontFamily: 'Display',
+          fontWeight: FontWeight.w700,
+          fontSize: size,
+          height: 1.02,
+          color: color ?? Theme.of(context).colorScheme.onSurface));
+}
 
-    const colors = [Color(0xFF7FA3B8), AppColors.emerald, AppColors.forest];
-    for (var layer = 0; layer < colors.length; layer++) {
-      final base = size.height * (0.35 + layer * 0.2);
-      final path = Path()..moveTo(0, size.height);
-      const steps = 8;
-      for (var i = 0; i <= steps; i++) {
-        final peak = i.isOdd ? -0.18 : 0.06;
-        final y = base +
-            size.height * (peak + (random.nextDouble() - 0.5) * 0.16);
-        path.lineTo(size.width * i / steps, y);
-      }
-      path
-        ..lineTo(size.width, size.height)
-        ..close();
-      canvas.drawPath(path, Paint()..color = colors[layer]);
-    }
-  }
+class SosPill extends StatelessWidget {
+  const SosPill({super.key, required this.onPressed});
+  final VoidCallback onPressed;
 
   @override
-  bool shouldRepaint(_MountainPainter old) => old.seed != seed;
+  Widget build(BuildContext context) => Material(
+        color: AppColors.cream,
+        borderRadius: BorderRadius.circular(28),
+        child: InkWell(
+          borderRadius: BorderRadius.circular(28),
+          onTap: onPressed,
+          child: const Padding(
+            padding: EdgeInsets.symmetric(horizontal: 20, vertical: 15),
+            child: Text('SOS',
+                style: TextStyle(
+                    color: Color(0xFFC22D10),
+                    fontSize: 17,
+                    fontWeight: FontWeight.w700)),
+          ),
+        ),
+      );
 }

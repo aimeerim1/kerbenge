@@ -6,7 +6,9 @@ import 'package:maplibre_gl/maplibre_gl.dart' as ml;
 import '../../../core/location/location_service.dart';
 import '../../../core/network/connectivity_service.dart';
 import '../../../core/widgets/ui.dart';
+import '../../community/data/hazard_reports.dart';
 import '../../localization/localization.dart';
+import '../../navigation/domain/trip.dart';
 import '../../routes/domain/mountain_route.dart';
 import '../data/offline_map_service.dart';
 
@@ -31,6 +33,8 @@ class RouteMap extends ConsumerStatefulWidget {
     required this.routes,
     this.focus,
     this.onRouteTap,
+    this.track = const [],
+    this.topInset = 12,
   });
 
   final List<MountainRoute> routes;
@@ -39,6 +43,10 @@ class RouteMap extends ConsumerStatefulWidget {
   final MountainRoute? focus;
   final void Function(String routeId)? onRouteTap;
 
+  /// The path recorded during the hike.
+  final List<TrackPoint> track;
+  final double topInset;
+
   @override
   ConsumerState<RouteMap> createState() => _RouteMapState();
 }
@@ -46,6 +54,43 @@ class RouteMap extends ConsumerStatefulWidget {
 class _RouteMapState extends ConsumerState<RouteMap> {
   ml.MapLibreMapController? _controller;
   final Map<String, String> _routeByCircle = {};
+  ml.Line? _track;
+  bool _styleReady = false;
+  bool _drawing = false;
+
+  @override
+  void didUpdateWidget(RouteMap old) {
+    super.didUpdateWidget(old);
+    if (widget.track.length != old.track.length) _drawTrack();
+  }
+
+  Future<void> _drawTrack() async {
+    final c = _controller;
+    if (c == null || !_styleReady || _drawing) return;
+    if (widget.track.length < 2) return;
+    _drawing = true;
+    try {
+      final count = widget.track.length;
+      final options = ml.LineOptions(
+        geometry: [for (final p in widget.track) ml.LatLng(p.lat, p.lng)],
+        lineColor: '#FF5B37',
+        lineWidth: 5,
+      );
+      final line = _track;
+      if (line == null) {
+        _track = await c.addLine(options);
+      } else {
+        await c.updateLine(line, options);
+      }
+      if (mounted && count != widget.track.length) {
+        Future.microtask(_drawTrack); // A new point came meanwhile.
+      }
+    } catch (e) {
+      debugPrint('Track was not drawn: $e');
+    } finally {
+      _drawing = false;
+    }
+  }
 
   void _onCreated(ml.MapLibreMapController controller) {
     _controller = controller;
@@ -58,12 +103,13 @@ class _RouteMapState extends ConsumerState<RouteMap> {
   Future<void> _onStyleLoaded() async {
     final c = _controller;
     if (c == null) return;
+    _track = null;
     try {
       final focus = widget.focus;
       if (focus != null) {
         await c.addLine(ml.LineOptions(
           geometry: [for (final p in focus.points) ml.LatLng(p.lat, p.lng)],
-          lineColor: '#F59E0B',
+          lineColor: '#8F86CF',
           lineWidth: 3,
           lineOpacity: 0.8,
         ));
@@ -72,7 +118,7 @@ class _RouteMapState extends ConsumerState<RouteMap> {
             geometry: ml.LatLng(p.lat, p.lng),
             circleRadius: 5,
             circleColor: '#FFFFFF',
-            circleStrokeColor: '#F59E0B',
+            circleStrokeColor: '#8F86CF',
             circleStrokeWidth: 2,
           ));
         }
@@ -81,17 +127,29 @@ class _RouteMapState extends ConsumerState<RouteMap> {
           final circle = await c.addCircle(ml.CircleOptions(
             geometry: ml.LatLng(r.start.lat, r.start.lng),
             circleRadius: 11,
-            circleColor: '#173F35',
+            circleColor: '#FF5B37',
             circleStrokeColor: '#FFFFFF',
             circleStrokeWidth: 3,
           ));
           _routeByCircle[circle.id] = r.id;
         }
       }
+      final reports = await ref.read(hazardReportsProvider.future);
+      for (final h in reports) {
+        await c.addCircle(ml.CircleOptions(
+          geometry: ml.LatLng(h.lat, h.lng),
+          circleRadius: 8,
+          circleColor: '#E5402B',
+          circleStrokeColor: '#FFFFFF',
+          circleStrokeWidth: 2,
+        ));
+      }
     } catch (e) {
       // The map may have been closed while the markers were being added.
       debugPrint('Markers were not added: $e');
     }
+    _styleReady = true;
+    if (mounted) await _drawTrack();
   }
 
   Future<void> _goToMe() async {
@@ -112,7 +170,8 @@ class _RouteMapState extends ConsumerState<RouteMap> {
   @override
   Widget build(BuildContext context) {
     final t = ref.watch(trProvider);
-    final hasFix = ref.watch(locationProvider).valueOrNull != null;
+    final hasFix = ref.watch(locationProvider).valueOrNull != null ||
+        widget.track.isNotEmpty;
     final focus = widget.focus;
 
     return AsyncBody<String>(
@@ -138,7 +197,7 @@ class _RouteMapState extends ConsumerState<RouteMap> {
         Positioned(
           left: 12,
           right: 12,
-          top: 12,
+          top: widget.topInset,
           child: Column(children: [
             if (focus != null)
               _MapNote(t('map.scheme_only'), Icons.warning_amber_rounded),

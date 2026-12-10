@@ -1,34 +1,65 @@
 import 'dart:math';
 
 import 'package:flutter_riverpod/flutter_riverpod.dart';
+import 'package:sqflite/sqflite.dart';
 
 import '../../../core/database/app_database.dart';
 import '../../../core/location/location_service.dart';
 
-/// Phase 1 only stores test messages: nothing is transmitted.
-/// Later phases add 'sent_local' (SafeMesh) and 'delivered_server'.
+/// Delivery statuses are kept apart on purpose. None of them means that
+/// rescuers know: there is no integration with them.
 const String statusCreated = 'created_local';
+
+/// Handed over to another phone, which has not confirmed it yet.
+const String statusSent = 'sent_local';
+
+/// Another phone confirmed that it has the message.
+const String statusConfirmed = 'received_peer';
+
+/// A message from another tourist.
+const String statusIncoming = 'incoming';
 
 class SosMessage {
   const SosMessage({
     required this.id,
+    required this.senderId,
     required this.type,
     required this.time,
     required this.status,
+    required this.expires,
+    this.text = '',
     this.lat,
     this.lng,
+    this.hops = 0,
   });
 
   final String id;
+  final String senderId;
   final String type;
   final DateTime time;
   final String status;
+  final DateTime expires;
+  final String text;
   final double? lat;
   final double? lng;
+  final int hops;
+
+  bool get incoming => status == statusIncoming;
+
+  String? get coordinates => lat == null || lng == null
+      ? null
+      : '${lat!.toStringAsFixed(5)}, ${lng!.toStringAsFixed(5)}';
 }
 
 abstract class SosRepository {
-  Future<void> createTest(String type, LocationFix? fix);
+  Future<String> senderId();
+  Future<SosMessage> createTest(String type, LocationFix? fix, String text);
+
+  /// False when this message has already been received.
+  Future<bool> saveReceived(SosMessage m);
+
+  /// With [from], changes only a message that still has that status.
+  Future<void> setStatus(String id, String status, {String? from});
   Future<List<SosMessage>> loadAll();
 }
 
@@ -42,7 +73,8 @@ class SqliteSosRepository implements SosRepository {
         16, (_) => r.nextInt(256).toRadixString(16).padLeft(2, '0')).join();
   }
 
-  Future<String> _senderId() async {
+  @override
+  Future<String> senderId() async {
     final db = await _db.instance;
     final rows = await db
         .query('app_settings', where: 'key = ?', whereArgs: ['sender_id']);
@@ -52,41 +84,82 @@ class SqliteSosRepository implements SosRepository {
     return id;
   }
 
+  Map<String, Object?> _row(SosMessage m, double? accuracy) => {
+        'message_id': m.id,
+        'sender_id': m.senderId,
+        'latitude': m.lat,
+        'longitude': m.lng,
+        'accuracy': accuracy,
+        'timestamp': m.time.millisecondsSinceEpoch,
+        'message_type': m.type,
+        'message_text': m.text,
+        'delivery_status': m.status,
+        'hop_count': m.hops,
+        'expiration_time': m.expires.millisecondsSinceEpoch,
+      };
+
   @override
-  Future<void> createTest(String type, LocationFix? fix) async {
-    final db = await _db.instance;
+  Future<SosMessage> createTest(
+      String type, LocationFix? fix, String text) async {
     final now = DateTime.now();
-    await db.insert('sos_messages', {
-      'message_id': _newId(),
-      'sender_id': await _senderId(),
-      'latitude': fix?.lat,
-      'longitude': fix?.lng,
-      'accuracy': fix?.accuracyM,
-      'timestamp': now.millisecondsSinceEpoch,
-      'message_type': type,
-      'message_text': 'TEST',
-      'delivery_status': statusCreated,
-      'hop_count': 0,
-      'expiration_time':
-          now.add(const Duration(hours: 24)).millisecondsSinceEpoch,
-    });
+    final m = SosMessage(
+      id: _newId(),
+      senderId: await senderId(),
+      type: type,
+      time: now,
+      status: statusCreated,
+      expires: now.add(const Duration(hours: 24)),
+      text: text,
+      lat: fix?.lat,
+      lng: fix?.lng,
+    );
+    final db = await _db.instance;
+    await db.insert('sos_messages', _row(m, fix?.accuracyM));
+    return m;
+  }
+
+  @override
+  Future<bool> saveReceived(SosMessage m) async {
+    final db = await _db.instance;
+    final same = await db
+        .query('sos_messages', where: 'message_id = ?', whereArgs: [m.id]);
+    if (same.isNotEmpty) return false;
+    await db.insert('sos_messages', _row(m, null),
+        conflictAlgorithm: ConflictAlgorithm.ignore);
+    return true;
+  }
+
+  @override
+  Future<void> setStatus(String id, String status, {String? from}) async {
+    final db = await _db.instance;
+    await db.update('sos_messages', {'delivery_status': status},
+        where: from == null
+            ? 'message_id = ?'
+            : 'message_id = ? AND delivery_status = ?',
+        whereArgs: [id, if (from != null) from]);
   }
 
   @override
   Future<List<SosMessage>> loadAll() async {
     final db = await _db.instance;
     final rows =
-        await db.query('sos_messages', orderBy: 'timestamp DESC', limit: 20);
-    return rows
-        .map((r) => SosMessage(
-              id: r['message_id']! as String,
-              type: r['message_type']! as String,
-              time: DateTime.fromMillisecondsSinceEpoch(r['timestamp']! as int),
-              status: r['delivery_status']! as String,
-              lat: r['latitude'] as double?,
-              lng: r['longitude'] as double?,
-            ))
-        .toList();
+        await db.query('sos_messages', orderBy: 'timestamp DESC', limit: 30);
+    DateTime at(Object? v) => DateTime.fromMillisecondsSinceEpoch(v! as int);
+    return [
+      for (final r in rows)
+        SosMessage(
+          id: r['message_id']! as String,
+          senderId: r['sender_id']! as String,
+          type: r['message_type']! as String,
+          time: at(r['timestamp']),
+          status: r['delivery_status']! as String,
+          expires: at(r['expiration_time']),
+          text: r['message_text']! as String,
+          lat: (r['latitude'] as num?)?.toDouble(),
+          lng: (r['longitude'] as num?)?.toDouble(),
+          hops: r['hop_count']! as int,
+        ),
+    ];
   }
 }
 

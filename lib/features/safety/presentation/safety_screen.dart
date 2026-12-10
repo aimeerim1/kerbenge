@@ -3,9 +3,14 @@ import 'package:flutter_riverpod/flutter_riverpod.dart';
 
 import '../../../core/theme/app_theme.dart';
 import '../../../core/widgets/ui.dart';
+import '../../battery/domain/safe_battery.dart';
+import '../../community/presentation/crowd_screen.dart';
 import '../../emergency/presentation/sos_screen.dart';
 import '../../localization/localization.dart';
 import '../../maps/presentation/offline_maps_screen.dart';
+import '../../mesh_network/presentation/mesh_panel.dart';
+import '../../navigation/data/trip_controller.dart';
+import '../../navigation/presentation/hike_screen.dart';
 import '../../risk_assessment/presentation/risk_screen.dart';
 import '../../routes/data/route_repository.dart';
 import '../../routes/domain/mountain_route.dart';
@@ -18,6 +23,9 @@ class SafetyScreen extends ConsumerWidget {
   @override
   Widget build(BuildContext context, WidgetRef ref) {
     final t = ref.watch(trProvider);
+    final level = ref.watch(batteryLevelProvider).valueOrNull;
+    final hiking = ref.watch(tripProvider).valueOrNull != null;
+
     return ListView(
       padding: const EdgeInsets.fromLTRB(20, 16, 20, 32),
       children: [
@@ -30,14 +38,33 @@ class SafetyScreen extends ConsumerWidget {
               foregroundColor: Colors.white),
           onPressed: () => openScreen(context, const SosScreen()),
           icon: const Icon(Icons.sos),
-          label: Text(t('sos.test_title')),
+          label: const Text('SOS'),
         ),
-        const SizedBox(height: 10),
-        OutlinedButton.icon(
-          onPressed: () => openScreen(context, const OfflineMapsScreen()),
-          icon: const Icon(Icons.download_for_offline_outlined),
-          label: Text(t('home.offline_maps')),
-        ),
+        const SizedBox(height: 14),
+        _Tool(Icons.hub_outlined, 'SafeMesh', t('safety.mesh'),
+            () => openScreen(context, const MeshScreen())),
+        _Tool(Icons.report_outlined, 'SafeCrowd', t('safety.crowd'),
+            () => openScreen(context, const CrowdScreen())),
+        _Tool(
+            Icons.keyboard_return,
+            'SafeReturn',
+            t(hiking ? 'safety.return_on' : 'safety.return'),
+            hiking ? () => openScreen(context, const HikeScreen()) : null),
+        _Tool(
+            Icons.battery_5_bar,
+            'SafeBattery',
+            level == null
+                ? t('battery.unknown')
+                : '${t('battery.left', {
+                        'n': '$level',
+                        'h': forecastBattery(level)
+                            .hoursLeft
+                            .toStringAsFixed(0),
+                      })}. ${t('battery.tips')}',
+            null),
+        _Tool(Icons.download_for_offline_outlined, t('home.offline_maps'),
+            t('map.hint'),
+            () => openScreen(context, const OfflineMapsScreen())),
         SectionTitle(t('safety.assess')),
         AsyncBody<List<MountainRoute>>(
           value: ref.watch(routesProvider),
@@ -69,4 +96,34 @@ class SafetyScreen extends ConsumerWidget {
       ],
     );
   }
+}
+
+class _Tool extends StatelessWidget {
+  const _Tool(this.icon, this.title, this.text, this.onTap);
+  final IconData icon;
+  final String title;
+  final String text;
+  final VoidCallback? onTap;
+
+  @override
+  Widget build(BuildContext context) => Padding(
+        padding: const EdgeInsets.only(bottom: 10),
+        child: AppCard(
+          onTap: onTap,
+          child: Row(children: [
+            Icon(icon,
+                size: 30, color: Theme.of(context).colorScheme.primary),
+            const SizedBox(width: 16),
+            Expanded(
+              child: Column(
+                  crossAxisAlignment: CrossAxisAlignment.start,
+                  children: [
+                    Text(title, style: Theme.of(context).textTheme.titleLarge),
+                    Text(text),
+                  ]),
+            ),
+            if (onTap != null) const Icon(Icons.chevron_right),
+          ]),
+        ),
+      );
 }
