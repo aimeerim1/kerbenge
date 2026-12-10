@@ -1,0 +1,30 @@
+{
+  "note": "DEMO DATA. Providers and prices are fictional.",
+  "services": [
+    {"id": "guide", "category": "guide", "provider": "Demo Guides", "priceSom": 8000, "platformOwned": false, "covers": [],
+     "name": {"en": "Professional guide", "ru": "Услуги гида", "ky": "Кесипкөй гид"},
+     "description": {"en": "Guide for the group for the whole trip.", "ru": "Сопровождение группы на весь маршрут.", "ky": "Топту бүт жол бою коштоп жүрүү."}},
+    {"id": "gear_rent", "category": "gear", "provider": "Demo Rent", "priceSom": 1500, "platformOwned": false,
+     "covers": ["boots", "warm", "headlamp", "tent", "sleeping", "poles", "rain", "crampons"],
+     "name": {"en": "Equipment rental", "ru": "Аренда оборудования", "ky": "Жабдыктарды ижарага алуу"},
+     "description": {"en": "Kit of the missing hiking gear.", "ru": "Комплект недостающего снаряжения.", "ky": "Жетишпеген жабдыктардын топтому."}},
+    {"id": "satcom", "category": "satcom", "provider": "Demo Rent", "priceSom": 2500, "platformOwned": false, "covers": ["satcom"],
+     "name": {"en": "Satellite communicator", "ru": "Спутниковый коммуникатор", "ky": "Спутник коммуникатору"},
+     "description": {"en": "Two-way messages where there is no mobile signal.", "ru": "Связь там, где нет мобильной сети.", "ky": "Мобилдик байланыш жок жерде байланыш."}},
+    {"id": "gps_tracker", "category": "tracker", "provider": "Demo Rent", "priceSom": 900, "platformOwned": false, "covers": [],
+     "name": {"en": "GPS tracker rental", "ru": "Аренда GPS-трекера", "ky": "GPS-трекерди ижарага алуу"},
+     "description": {"en": "Tracker for the length of the trip.", "ru": "Трекер на время похода.", "ky": "Жүрүш убактысына трекер."}},
+    {"id": "insurance", "category": "insurance", "provider": "Demo Insurance", "priceSom": 1000, "platformOwned": false, "covers": [],
+     "name": {"en": "Travel insurance", "ru": "Страховка", "ky": "Камсыздандыруу"},
+     "description": {"en": "Check that the policy covers the altitude of your route.", "ru": "Проверьте, что полис покрывает высоту маршрута.", "ky": "Полис жолдун бийиктигин камтыганын текшериңиз."}},
+    {"id": "transport", "category": "transport", "provider": "Demo Transfer", "priceSom": 3000, "platformOwned": false, "covers": [],
+     "name": {"en": "Transfer to the trailhead", "ru": "Трансфер к началу маршрута", "ky": "Жолдун башталышына жеткирүү"},
+     "description": {"en": "Car for up to 4 people.", "ru": "Автомобиль до 4 человек.", "ky": "4 кишиге чейин унаа."}},
+    {"id": "course", "category": "course", "provider": "Demo School", "priceSom": 2000, "platformOwned": false, "covers": [],
+     "name": {"en": "Trek preparation course", "ru": "Курс подготовки к походу", "ky": "Жүрүшкө даярдоо курсу"},
+     "description": {"en": "Basics of safety, altitude and first aid.", "ru": "Основы безопасности, высота, первая помощь.", "ky": "Коопсуздук, бийиктик жана биринчи жардам негиздери."}},
+    {"id": "premium", "category": "premium", "provider": "SafeToo", "priceSom": 490, "platformOwned": true, "covers": [],
+     "name": {"en": "SafeToo Premium", "ru": "SafeToo Premium", "ky": "SafeToo Premium"},
+     "description": {"en": "Concept: extended offline use and route planning. The offline map and all safety advice stay free.", "ru": "Концепция: расширенный офлайн-режим и планирование маршрутов. Офлайн-карта и все советы по безопасности остаются бесплатными.", "ky": "Концепция: кеңейтилген офлайн режим жана жол пландоо. Офлайн карта жана коопсуздук кеңештери акысыз бойдон калат."}}
+  ]
+}

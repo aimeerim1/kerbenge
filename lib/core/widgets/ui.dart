@@ -1,0 +1,267 @@
+import 'dart:math' as math;
+
+import 'package:flutter/material.dart';
+import 'package:flutter_riverpod/flutter_riverpod.dart';
+
+import '../../features/localization/localization.dart';
+import '../../features/risk_assessment/domain/risk_engine.dart';
+import '../theme/app_theme.dart';
+
+Future<T?> openScreen<T>(BuildContext context, Widget screen) =>
+    Navigator.of(context).push<T>(MaterialPageRoute(builder: (_) => screen));
+
+void showMessage(BuildContext context, String text) {
+  ScaffoldMessenger.of(context)
+    ..hideCurrentSnackBar()
+    ..showSnackBar(SnackBar(content: Text(text)));
+}
+
+/// 12000 -> "12 000".
+String groupDigits(int n) {
+  final s = n.abs().toString();
+  final out = StringBuffer(n < 0 ? '-' : '');
+  for (var i = 0; i < s.length; i++) {
+    if (i > 0 && (s.length - i) % 3 == 0) out.write(' ');
+    out.write(s[i]);
+  }
+  return out.toString();
+}
+
+/// 55.0 -> "55", 10.7 -> "10.7".
+String formatNumber(double v) =>
+    v == v.roundToDouble() ? v.round().toString() : v.toStringAsFixed(1);
+
+String _two(int n) => n.toString().padLeft(2, '0');
+String formatTime(DateTime t) => '${_two(t.hour)}:${_two(t.minute)}';
+String formatDateTime(DateTime t) =>
+    '${_two(t.day)}.${_two(t.month)}.${t.year} ${formatTime(t)}';
+
+Color riskColor(RiskLevel level) => switch (level) {
+      RiskLevel.low => AppColors.emerald,
+      RiskLevel.moderate => AppColors.mountainBlue,
+      RiskLevel.high => AppColors.warning,
+      RiskLevel.veryHigh || RiskLevel.closed => AppColors.emergency,
+    };
+
+class SectionTitle extends StatelessWidget {
+  const SectionTitle(this.text, {super.key, this.trailing});
+  final String text;
+  final Widget? trailing;
+
+  @override
+  Widget build(BuildContext context) => Padding(
+        padding: const EdgeInsets.fromLTRB(0, 24, 0, 10),
+        child: Row(children: [
+          Expanded(
+            child: Text(text,
+                style: Theme.of(context)
+                    .textTheme
+                    .titleLarge
+                    ?.copyWith(fontWeight: FontWeight.w700)),
+          ),
+          if (trailing != null) trailing!,
+        ]),
+      );
+}
+
+class AppCard extends StatelessWidget {
+  const AppCard({super.key, required this.child, this.onTap});
+  final Widget child;
+  final VoidCallback? onTap;
+
+  @override
+  Widget build(BuildContext context) => Card(
+        child: InkWell(
+          onTap: onTap,
+          child: Padding(padding: const EdgeInsets.all(16), child: child),
+        ),
+      );
+}
+
+/// A coloured strip for warnings and notes.
+class NoticeBox extends StatelessWidget {
+  const NoticeBox(this.text,
+      {super.key,
+      this.color = AppColors.warning,
+      this.icon = Icons.warning_amber_rounded});
+  final String text;
+  final Color color;
+  final IconData icon;
+
+  @override
+  Widget build(BuildContext context) => Container(
+        width: double.infinity,
+        margin: const EdgeInsets.only(bottom: 8),
+        padding: const EdgeInsets.all(14),
+        decoration: BoxDecoration(
+          color: color.withValues(alpha: 0.14),
+          borderRadius: BorderRadius.circular(14),
+        ),
+        child: Row(crossAxisAlignment: CrossAxisAlignment.start, children: [
+          Icon(icon, color: color, size: 22),
+          const SizedBox(width: 10),
+          Expanded(child: Text(text)),
+        ]),
+      );
+}
+
+class DemoBadge extends ConsumerWidget {
+  const DemoBadge({super.key});
+
+  @override
+  Widget build(BuildContext context, WidgetRef ref) => Container(
+        padding: const EdgeInsets.symmetric(horizontal: 8, vertical: 3),
+        decoration: BoxDecoration(
+          color: AppColors.warning,
+          borderRadius: BorderRadius.circular(8),
+        ),
+        child: Text(ref.watch(trProvider)('common.demo'),
+            style: const TextStyle(
+                color: Colors.black,
+                fontSize: 11,
+                fontWeight: FontWeight.w700)),
+      );
+}
+
+class EmptyState extends StatelessWidget {
+  const EmptyState(
+      {super.key, required this.icon, required this.text, this.action});
+  final IconData icon;
+  final String text;
+  final Widget? action;
+
+  @override
+  Widget build(BuildContext context) => Center(
+        child: Padding(
+          padding: const EdgeInsets.all(24),
+          child: Column(mainAxisSize: MainAxisSize.min, children: [
+            Icon(icon, size: 44, color: Theme.of(context).colorScheme.outline),
+            const SizedBox(height: 12),
+            Text(text, textAlign: TextAlign.center),
+            if (action != null) ...[const SizedBox(height: 12), action!],
+          ]),
+        ),
+      );
+}
+
+/// Pulsing placeholder shown while data loads.
+class Skeleton extends StatefulWidget {
+  const Skeleton({super.key, this.height = 96});
+  final double height;
+
+  @override
+  State<Skeleton> createState() => _SkeletonState();
+}
+
+class _SkeletonState extends State<Skeleton>
+    with SingleTickerProviderStateMixin {
+  late final AnimationController _c = AnimationController(
+      vsync: this, duration: const Duration(milliseconds: 900))
+    ..repeat(reverse: true);
+
+  @override
+  void dispose() {
+    _c.dispose();
+    super.dispose();
+  }
+
+  @override
+  Widget build(BuildContext context) => FadeTransition(
+        opacity: Tween<double>(begin: 0.35, end: 0.8).animate(_c),
+        child: Container(
+          height: widget.height,
+          margin: const EdgeInsets.only(bottom: 12),
+          decoration: BoxDecoration(
+            color: Theme.of(context).colorScheme.surfaceContainerHighest,
+            borderRadius: BorderRadius.circular(20),
+          ),
+        ),
+      );
+}
+
+/// Loading, error and data states of a provider in one place.
+class AsyncBody<T> extends ConsumerWidget {
+  const AsyncBody({
+    super.key,
+    required this.value,
+    required this.builder,
+    required this.onRetry,
+    this.skeletonHeight = 96,
+  });
+
+  final AsyncValue<T> value;
+  final Widget Function(T data) builder;
+  final VoidCallback onRetry;
+  final double skeletonHeight;
+
+  @override
+  Widget build(BuildContext context, WidgetRef ref) => value.when(
+        skipLoadingOnReload: true,
+        data: builder,
+        loading: () => Skeleton(height: skeletonHeight),
+        error: (e, _) {
+          final t = ref.watch(trProvider);
+          return EmptyState(
+            icon: Icons.error_outline,
+            text: t('common.error'),
+            action: OutlinedButton(
+                onPressed: onRetry, child: Text(t('common.retry'))),
+          );
+        },
+      );
+}
+
+/// Drawn mountain illustration. It stands in for photographs until the team
+/// adds licensed ones, and it needs no internet.
+class MountainArt extends StatelessWidget {
+  const MountainArt({super.key, required this.seed, this.height = 150});
+  final String seed;
+  final double height;
+
+  @override
+  Widget build(BuildContext context) => SizedBox(
+        height: height,
+        width: double.infinity,
+        child: CustomPaint(painter: _MountainPainter(seed)),
+      );
+}
+
+class _MountainPainter extends CustomPainter {
+  _MountainPainter(this.seed);
+  final String seed;
+
+  @override
+  void paint(Canvas canvas, Size size) {
+    final number = seed.codeUnits.fold(7, (a, b) => (a * 31 + b) & 0xFFFF);
+    final random = math.Random(number);
+    final rect = Offset.zero & size;
+    canvas.drawRect(
+        rect,
+        Paint()
+          ..shader = const LinearGradient(
+            begin: Alignment.topCenter,
+            end: Alignment.bottomCenter,
+            colors: [AppColors.mountainBlue, Color(0xFFDCE9F2)],
+          ).createShader(rect));
+
+    const colors = [Color(0xFF7FA3B8), AppColors.emerald, AppColors.forest];
+    for (var layer = 0; layer < colors.length; layer++) {
+      final base = size.height * (0.35 + layer * 0.2);
+      final path = Path()..moveTo(0, size.height);
+      const steps = 8;
+      for (var i = 0; i <= steps; i++) {
+        final peak = i.isOdd ? -0.18 : 0.06;
+        final y = base +
+            size.height * (peak + (random.nextDouble() - 0.5) * 0.16);
+        path.lineTo(size.width * i / steps, y);
+      }
+      path
+        ..lineTo(size.width, size.height)
+        ..close();
+      canvas.drawPath(path, Paint()..color = colors[layer]);
+    }
+  }
+
+  @override
+  bool shouldRepaint(_MountainPainter old) => old.seed != seed;
+}

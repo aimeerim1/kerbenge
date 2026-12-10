@@ -1,0 +1,8 @@
+{
+  "version": 8,
+  "name": "SafeToo offline fallback",
+  "sources": {},
+  "layers": [
+    {"id": "background", "type": "background", "paint": {"background-color": "#E4E8DC"}}
+  ]
+}

@@ -1,0 +1,187 @@
+{
+  "version": 1,
+  "note": "All geometry is a schematic test line. coverage, hoursToHelp, hazards and bestMonths are team estimates that need expert validation. sourced lists only the fields that were taken from the URLs in sources.",
+  "routes": [
+    {
+      "id": "ala_kul",
+      "name": {"en": "Ala-Kul", "ru": "Ала-Куль", "ky": "Ала-Көл"},
+      "region": {"en": "Issyk-Kul Region", "ru": "Иссык-Кульская область", "ky": "Ысык-Көл облусу"},
+      "summary": {
+        "en": "Multi-day trek from the Karakol valley over the Ala-Kul pass to Altyn-Arashan and Ak-Suu.",
+        "ru": "Многодневный треккинг из Каракольского ущелья через перевал Ала-Куль в Алтын-Арашан и Ак-Суу.",
+        "ky": "Каракол капчыгайынан Ала-Көл ашуусу аркылуу Алтын-Арашанга жана Ак-Сууга чейинки көп күндүк жөө саякат."
+      },
+      "distanceKm": 55, "maxAltitudeM": 3920, "gainM": 2569, "difficulty": "hard", "days": 3,
+      "coverage": "none", "hoursToHelp": 8,
+      "hazards": ["altitude", "snow_pass", "rockfall", "river_crossing", "weather_change", "no_signal"],
+      "bestMonths": [7, 8, 9], "permitRequired": false, "notice": null,
+      "sourced": ["distanceKm", "maxAltitudeM", "gainM", "days"],
+      "sources": ["https://beyondwildplaces.com/guide-to-the-ala-kul-trek-kyrgyzstan/", "https://journeybeyondhorizon.com/ala-kul-trek-kyrgyzstan-tian-shan/"],
+      "points": [
+        {"lat": 42.437, "lng": 78.412, "ele": 2120},
+        {"lat": 42.372, "lng": 78.467, "ele": 2530},
+        {"lat": 42.345, "lng": 78.503, "ele": 2950},
+        {"lat": 42.322, "lng": 78.527, "ele": 3550},
+        {"lat": 42.327, "lng": 78.553, "ele": 3920},
+        {"lat": 42.373, "lng": 78.611, "ele": 2520},
+        {"lat": 42.500, "lng": 78.529, "ele": 1800}
+      ]
+    },
+    {
+      "id": "ala_archa",
+      "name": {"en": "Ala-Archa (Ak-Sai)", "ru": "Ала-Арча (Ак-Сай)", "ky": "Ала-Арча (Ак-Сай)"},
+      "region": {"en": "Chuy Region", "ru": "Чуйская область", "ky": "Чүй облусу"},
+      "summary": {
+        "en": "National park near Bishkek: from the alpine camp towards the Ratsek hut.",
+        "ru": "Национальный парк рядом с Бишкеком: от альплагеря к хижине Рацека.",
+        "ky": "Бишкектин жанындагы улуттук парк: альплагерден Рацек үйүнө карай."
+      },
+      "distanceKm": 12, "maxAltitudeM": 3370, "gainM": 1200, "difficulty": "hard", "days": 1,
+      "coverage": "partial", "hoursToHelp": 3,
+      "hazards": ["altitude", "rockfall", "weather_change"],
+      "bestMonths": [6, 7, 8, 9], "permitRequired": false, "notice": null, "sourced": [], "sources": [],
+      "points": [
+        {"lat": 42.564, "lng": 74.481, "ele": 2150},
+        {"lat": 42.548, "lng": 74.510, "ele": 2750},
+        {"lat": 42.526, "lng": 74.533, "ele": 3370}
+      ]
+    },
+    {
+      "id": "altyn_arashan",
+      "name": {"en": "Altyn-Arashan", "ru": "Алтын-Арашан", "ky": "Алтын-Арашан"},
+      "region": {"en": "Issyk-Kul Region", "ru": "Иссык-Кульская область", "ky": "Ысык-Көл облусу"},
+      "summary": {
+        "en": "Valley walk from Ak-Suu to the hot springs and back.",
+        "ru": "Поход по долине от Ак-Суу к горячим источникам и обратно.",
+        "ky": "Ак-Суудан ысык булактарга чейин өрөөн менен барып келүү."
+      },
+      "distanceKm": 30, "maxAltitudeM": 2520, "gainM": 720, "difficulty": "moderate", "days": 2,
+      "coverage": "partial", "hoursToHelp": 3,
+      "hazards": ["river_crossing", "weather_change", "no_signal"],
+      "bestMonths": [5, 6, 7, 8, 9, 10], "permitRequired": false, "notice": null,
+      "sourced": ["maxAltitudeM"],
+      "sources": ["https://journeybeyondhorizon.com/ala-kul-trek-kyrgyzstan-tian-shan/"],
+      "points": [
+        {"lat": 42.500, "lng": 78.529, "ele": 1800},
+        {"lat": 42.440, "lng": 78.570, "ele": 2150},
+        {"lat": 42.373, "lng": 78.611, "ele": 2520}
+      ]
+    },
+    {
+      "id": "kel_suu",
+      "name": {"en": "Kel-Suu", "ru": "Кель-Суу", "ky": "Көл-Суу"},
+      "region": {"en": "Naryn Region", "ru": "Нарынская область", "ky": "Нарын облусу"},
+      "summary": {
+        "en": "Remote lake near the Chinese border. A border permit is required.",
+        "ru": "Удалённое озеро у границы с Китаем. Нужен пограничный пропуск.",
+        "ky": "Кытай чек арасына жакын алыскы көл. Чек ара уруксаты керек."
+      },
+      "distanceKm": 13, "maxAltitudeM": 3514, "gainM": 250, "difficulty": "moderate", "days": 1,
+      "coverage": "none", "hoursToHelp": 9,
+      "hazards": ["altitude", "cold", "river_crossing", "border_permit", "no_signal"],
+      "bestMonths": [6, 7, 8, 9], "permitRequired": true, "notice": null,
+      "sourced": ["distanceKm", "maxAltitudeM", "permitRequired"],
+      "sources": ["https://eurasia.travel/kyrgyzstan/nature/lakes/kel-suu-lake/", "https://www.advantour.com/kyrgyzstan/nature/lakes.htm"],
+      "points": [
+        {"lat": 40.775, "lng": 76.372, "ele": 3300},
+        {"lat": 40.735, "lng": 76.380, "ele": 3420},
+        {"lat": 40.703, "lng": 76.385, "ele": 3514}
+      ]
+    },
+    {
+      "id": "son_kul",
+      "name": {"en": "Son-Kul", "ru": "Сон-Куль", "ky": "Соң-Көл"},
+      "region": {"en": "Naryn Region", "ru": "Нарынская область", "ky": "Нарын облусу"},
+      "summary": {
+        "en": "High-altitude lake, summer pastures and yurt camps.",
+        "ru": "Высокогорное озеро, летние пастбища и юрточные лагеря.",
+        "ky": "Бийик тоолуу көл, жайлоо жана боз үй лагерлери."
+      },
+      "distanceKm": 30, "maxAltitudeM": 3400, "gainM": 1100, "difficulty": "moderate", "days": 2,
+      "coverage": "none", "hoursToHelp": 6,
+      "hazards": ["altitude", "cold", "weather_change", "no_signal"],
+      "bestMonths": [6, 7, 8, 9], "permitRequired": false, "notice": null, "sourced": [], "sources": [],
+      "points": [
+        {"lat": 41.985, "lng": 75.010, "ele": 2500},
+        {"lat": 41.925, "lng": 75.050, "ele": 3400},
+        {"lat": 41.880, "lng": 75.080, "ele": 3016}
+      ]
+    },
+    {
+      "id": "sary_chelek",
+      "name": {"en": "Sary-Chelek", "ru": "Сары-Челек", "ky": "Сары-Челек"},
+      "region": {"en": "Jalal-Abad Region", "ru": "Джалал-Абадская область", "ky": "Жалал-Абад облусу"},
+      "summary": {
+        "en": "Loop between the lakes of the Sary-Chelek biosphere reserve.",
+        "ru": "Кольцевая прогулка по озёрам Сары-Челекского заповедника.",
+        "ky": "Сары-Челек коругунун көлдөрүнүн айланма жолу."
+      },
+      "distanceKm": 10.7, "maxAltitudeM": 2300, "gainM": 450, "difficulty": "easy", "days": 1,
+      "coverage": "partial", "hoursToHelp": 3,
+      "hazards": ["weather_change"],
+      "bestMonths": [5, 6, 7, 8, 9, 10], "permitRequired": false, "notice": null,
+      "sourced": ["distanceKm"],
+      "sources": ["https://www.lonelyplanet.com/articles/best-hikes-in-kyrgyzstan"],
+      "points": [
+        {"lat": 41.870, "lng": 71.975, "ele": 1880},
+        {"lat": 41.860, "lng": 71.950, "ele": 2300},
+        {"lat": 41.855, "lng": 71.970, "ele": 1950}
+      ]
+    },
+    {
+      "id": "jeti_oguz",
+      "name": {"en": "Jeti-Oguz", "ru": "Джети-Огуз", "ky": "Жети-Өгүз"},
+      "region": {"en": "Issyk-Kul Region", "ru": "Иссык-Кульская область", "ky": "Ысык-Көл облусу"},
+      "summary": {
+        "en": "Red rocks and the Kok-Jaiyk meadow.",
+        "ru": "Красные скалы и долина Кок-Жайык.",
+        "ky": "Кызыл аскалар жана Көк-Жайык өрөөнү."
+      },
+      "distanceKm": 12, "maxAltitudeM": 2500, "gainM": 400, "difficulty": "easy", "days": 1,
+      "coverage": "partial", "hoursToHelp": 2,
+      "hazards": ["river_crossing", "weather_change"],
+      "bestMonths": [5, 6, 7, 8, 9, 10], "permitRequired": false, "notice": null, "sourced": [], "sources": [],
+      "points": [
+        {"lat": 42.335, "lng": 78.235, "ele": 2100},
+        {"lat": 42.310, "lng": 78.250, "ele": 2300},
+        {"lat": 42.285, "lng": 78.262, "ele": 2500}
+      ]
+    },
+    {
+      "id": "tulpar_kul",
+      "name": {"en": "Tulpar-Kul", "ru": "Тулпар-Куль", "ky": "Тулпар-Көл"},
+      "region": {"en": "Osh Region", "ru": "Ошская область", "ky": "Ош облусу"},
+      "summary": {
+        "en": "Lakes below Lenin Peak in the Alay valley.",
+        "ru": "Озёра у подножия пика Ленина в Алайской долине.",
+        "ky": "Алай өрөөнүндөгү Ленин чокусунун этегиндеги көлдөр."
+      },
+      "distanceKm": 10, "maxAltitudeM": 3600, "gainM": 300, "difficulty": "moderate", "days": 1,
+      "coverage": "partial", "hoursToHelp": 6,
+      "hazards": ["altitude", "cold", "river_crossing", "weather_change"],
+      "bestMonths": [6, 7, 8, 9], "permitRequired": false, "notice": null, "sourced": [], "sources": [],
+      "points": [
+        {"lat": 39.500, "lng": 72.925, "ele": 3500},
+        {"lat": 39.475, "lng": 72.920, "ele": 3600}
+      ]
+    },
+    {
+      "id": "konorchek",
+      "name": {"en": "Konorchek canyons", "ru": "Каньоны Конорчек", "ky": "Коңорчок каньондору"},
+      "region": {"en": "Chuy Region", "ru": "Чуйская область", "ky": "Чүй облусу"},
+      "summary": {
+        "en": "Short low-altitude canyon walk near the Bishkek - Issyk-Kul road.",
+        "ru": "Короткий невысокий маршрут по каньонам у трассы Бишкек - Иссык-Куль.",
+        "ky": "Бишкек - Ысык-Көл жолунун жанындагы каньондор боюнча кыска жол."
+      },
+      "distanceKm": 8, "maxAltitudeM": 1900, "gainM": 250, "difficulty": "easy", "days": 1,
+      "coverage": "partial", "hoursToHelp": 2,
+      "hazards": ["flash_flood", "rockfall"],
+      "bestMonths": [3, 4, 5, 6, 7, 8, 9, 10, 11], "permitRequired": false, "notice": null, "sourced": [], "sources": [],
+      "points": [
+        {"lat": 42.615, "lng": 75.770, "ele": 1650},
+        {"lat": 42.595, "lng": 75.785, "ele": 1900}
+      ]
+    }
+  ]
+}

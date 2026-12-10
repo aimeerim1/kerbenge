@@ -1,0 +1,128 @@
+/// SQLite schema, version 1.
+///
+/// Phase 1 reads and writes: app_settings, tourist_profiles,
+/// emergency_contacts, equipment, weather_cache, risk_assessments,
+/// safety_packages, offline_maps, sos_messages.
+/// The other tables are created now so that Phase 2-3 need no migration.
+library;
+
+const int schemaVersion = 1;
+
+const List<String> schemaV1 = [
+  'CREATE TABLE app_settings (key TEXT PRIMARY KEY, value TEXT NOT NULL)',
+  'CREATE TABLE users (id INTEGER PRIMARY KEY, remote_id TEXT, created_at INTEGER NOT NULL)',
+  '''
+CREATE TABLE tourist_profiles (
+  id INTEGER PRIMARY KEY,
+  name TEXT NOT NULL,
+  age INTEGER,
+  experience TEXT NOT NULL,
+  fitness TEXT NOT NULL,
+  altitude TEXT NOT NULL,
+  has_guide INTEGER NOT NULL,
+  group_size INTEGER NOT NULL,
+  updated_at INTEGER NOT NULL
+)''',
+  'CREATE TABLE emergency_contacts (id INTEGER PRIMARY KEY, name TEXT NOT NULL, phone TEXT NOT NULL)',
+  'CREATE TABLE equipment (id TEXT PRIMARY KEY, owned INTEGER NOT NULL)',
+  'CREATE TABLE routes (id TEXT PRIMARY KEY, payload TEXT NOT NULL, updated_at INTEGER NOT NULL)',
+  '''
+CREATE TABLE route_points (
+  id INTEGER PRIMARY KEY AUTOINCREMENT,
+  route_id TEXT NOT NULL REFERENCES routes(id) ON DELETE CASCADE,
+  seq INTEGER NOT NULL,
+  latitude REAL NOT NULL,
+  longitude REAL NOT NULL,
+  elevation REAL
+)''',
+  'CREATE TABLE weather_cache (route_id TEXT PRIMARY KEY, payload TEXT NOT NULL, fetched_at INTEGER NOT NULL)',
+  '''
+CREATE TABLE risk_assessments (
+  route_id TEXT PRIMARY KEY,
+  score INTEGER NOT NULL,
+  level TEXT NOT NULL,
+  created_at INTEGER NOT NULL
+)''',
+  '''
+CREATE TABLE trips (
+  id TEXT PRIMARY KEY,
+  route_id TEXT NOT NULL,
+  started_at INTEGER NOT NULL,
+  finished_at INTEGER,
+  distance_m REAL NOT NULL DEFAULT 0
+)''',
+  '''
+CREATE TABLE gps_locations (
+  id INTEGER PRIMARY KEY AUTOINCREMENT,
+  trip_id TEXT NOT NULL REFERENCES trips(id) ON DELETE CASCADE,
+  latitude REAL NOT NULL,
+  longitude REAL NOT NULL,
+  altitude REAL,
+  accuracy REAL,
+  recorded_at INTEGER NOT NULL
+)''',
+  '''
+CREATE TABLE sos_messages (
+  message_id TEXT PRIMARY KEY,
+  sender_id TEXT NOT NULL,
+  latitude REAL,
+  longitude REAL,
+  accuracy REAL,
+  timestamp INTEGER NOT NULL,
+  message_type TEXT NOT NULL,
+  message_text TEXT NOT NULL,
+  delivery_status TEXT NOT NULL,
+  hop_count INTEGER NOT NULL DEFAULT 0,
+  expiration_time INTEGER NOT NULL
+)''',
+  '''
+CREATE TABLE hazard_reports (
+  id TEXT PRIMARY KEY,
+  type TEXT NOT NULL,
+  description TEXT NOT NULL,
+  photo_path TEXT,
+  latitude REAL NOT NULL,
+  longitude REAL NOT NULL,
+  created_at INTEGER NOT NULL,
+  verification_status TEXT NOT NULL
+)''',
+  'CREATE TABLE service_providers (id TEXT PRIMARY KEY, name TEXT NOT NULL, is_demo INTEGER NOT NULL)',
+  '''
+CREATE TABLE services (
+  id TEXT PRIMARY KEY,
+  provider_id TEXT NOT NULL REFERENCES service_providers(id),
+  payload TEXT NOT NULL,
+  price_som INTEGER NOT NULL
+)''',
+  '''
+CREATE TABLE bookings (
+  id TEXT PRIMARY KEY,
+  service_id TEXT NOT NULL,
+  status TEXT NOT NULL,
+  created_at INTEGER NOT NULL
+)''',
+  '''
+CREATE TABLE safety_packages (
+  route_id TEXT PRIMARY KEY,
+  service_ids TEXT NOT NULL,
+  total_som INTEGER NOT NULL,
+  commission_som INTEGER NOT NULL,
+  updated_at INTEGER NOT NULL
+)''',
+  '''
+CREATE TABLE offline_maps (
+  route_id TEXT PRIMARY KEY,
+  region_id INTEGER NOT NULL,
+  downloaded_at INTEGER NOT NULL
+)''',
+  '''
+CREATE TABLE sync_queue (
+  id INTEGER PRIMARY KEY AUTOINCREMENT,
+  entity TEXT NOT NULL,
+  entity_id TEXT NOT NULL,
+  payload TEXT NOT NULL,
+  attempts INTEGER NOT NULL DEFAULT 0,
+  created_at INTEGER NOT NULL,
+  UNIQUE(entity, entity_id)
+)''',
+];
