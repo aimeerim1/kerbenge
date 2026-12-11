@@ -87,11 +87,14 @@ void main() {
     await tester.tap(find.byKey(const Key('tab_4')));
     await settle(tester);
 
+    await tester.ensureVisible(find.byKey(const Key('profile_save')));
     await tester.tap(find.byKey(const Key('profile_save')));
     await settle(tester);
     expect(fakes.profile.stored.isFilled, isFalse);
 
+    await tester.ensureVisible(find.byKey(const Key('profile_name')));
     await tester.enterText(find.byKey(const Key('profile_name')), 'Айбек');
+    await tester.ensureVisible(find.byKey(const Key('profile_save')));
     await tester.tap(find.byKey(const Key('profile_save')));
     await settle(tester);
     expect(fakes.profile.stored.name, 'Айбек');

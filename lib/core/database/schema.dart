@@ -6,7 +6,8 @@
 /// The other tables are created now so that Phase 2-3 need no migration.
 library;
 
-const int schemaVersion = 3;
+const int schemaVersion = 4;
+
 
 /// Changes since version 1.
 /// SafeMesh messages. The delivery status is kept here, never sent.
@@ -153,4 +154,42 @@ CREATE TABLE sync_queue (
   created_at INTEGER NOT NULL,
   UNIQUE(entity, entity_id)
 )''',
+];
+
+/// SafeCrowd with server sync. The verification status (what the community
+/// and the moderator say) and the sync status (whether the server has it)
+/// are separate columns. Reports from version 2 are kept as local, pending.
+const List<String> schemaV4 = [
+  '''
+CREATE TABLE crowd_hazards (
+  report_id TEXT PRIMARY KEY,
+  user_id TEXT NOT NULL,
+  route_id TEXT,
+  category TEXT NOT NULL,
+  severity TEXT NOT NULL,
+  description TEXT NOT NULL,
+  latitude REAL NOT NULL,
+  longitude REAL NOT NULL,
+  location_accuracy REAL,
+  photo_path TEXT,
+  photo_url TEXT,
+  created_at INTEGER NOT NULL,
+  updated_at INTEGER NOT NULL,
+  verification_status TEXT NOT NULL,
+  confirmation_count INTEGER NOT NULL DEFAULT 0,
+  sync_status TEXT NOT NULL,
+  sync_error TEXT,
+  is_mine INTEGER NOT NULL DEFAULT 0,
+  my_vote TEXT,
+  vote_sync TEXT NOT NULL DEFAULT 'SYNCED',
+  is_demo INTEGER NOT NULL DEFAULT 0
+)''',
+  'CREATE INDEX crowd_hazards_place ON crowd_hazards(latitude, longitude)',
+  '''
+INSERT OR IGNORE INTO crowd_hazards (report_id, user_id, category, severity,
+  description, latitude, longitude, photo_path, created_at, updated_at,
+  verification_status, sync_status, is_mine)
+SELECT id, 'local', UPPER(type), 'MEDIUM', description, latitude, longitude,
+  photo_path, created_at, created_at, 'UNVERIFIED', 'PENDING', 1
+FROM hazard_reports''',
 ];

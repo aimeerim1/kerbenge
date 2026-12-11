@@ -1,6 +1,7 @@
 import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 
+import '../../community/presentation/hazard_widgets.dart';
 import '../../../core/location/location_service.dart';
 import '../../../core/theme/app_theme.dart';
 import '../../../core/utils/geo.dart';
@@ -175,6 +176,7 @@ class _Card extends ConsumerWidget {
         ],
         const SizedBox(height: 12),
         _GearLine(route.id),
+        RouteHazardsCard(routeId: route.id),
         const SizedBox(height: 12),
         DownloadMapButton(route: route),
         const SizedBox(height: 10),

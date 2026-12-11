@@ -18,13 +18,16 @@
     <uses-permission android:name="android.permission.ACCESS_WIFI_STATE"/>
     <uses-permission android:name="android.permission.CHANGE_WIFI_STATE"/>
 
+    <!-- usesCleartextTraffic: a SafeCrowd test server on the local Wi-Fi is
+         plain http://. Use https:// for a real server. -->
     <!-- allowBackup=false: the profile and passport number must not be copied
          to a cloud backup. -->
     <application
         android:label="SafeToo"
         android:name="${applicationName}"
         android:icon="@mipmap/ic_launcher"
-        android:allowBackup="false">
+        android:allowBackup="false"
+        android:usesCleartextTraffic="true">
         <activity
             android:name=".MainActivity"
             android:exported="true"

@@ -21,11 +21,15 @@ class TrackPoint {
 
 /// A finished hike.
 class TripSummary {
-  const TripSummary(this.id, this.routeId, this.startedAt, this.distanceM);
+  const TripSummary(this.id, this.routeId, this.startedAt, this.distanceM,
+      {this.maxAltitudeM});
   final String id;
   final String routeId;
   final DateTime startedAt;
   final double distanceM;
+
+  /// The highest point that GPS recorded on this hike, if it gave altitude.
+  final double? maxAltitudeM;
 }
 
 /// The hike that is going on now.

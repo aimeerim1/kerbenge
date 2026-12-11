@@ -9,6 +9,7 @@ import '../../../core/location/location_service.dart';
 import '../../../core/network/connectivity_service.dart';
 import '../../../core/widgets/ui.dart';
 import '../../community/data/hazard_reports.dart';
+import '../../community/domain/hazard.dart';
 import '../../localization/localization.dart';
 import '../../navigation/domain/trip.dart';
 import '../../routes/domain/mountain_route.dart';
@@ -90,6 +91,12 @@ class RouteMap extends ConsumerStatefulWidget {
     this.track = const [],
     this.topInset = 12,
     this.interactive = true,
+    this.hazardFilter = const HazardFilter(),
+    this.onHazardTap,
+    this.onMapTap,
+    this.picked,
+    this.initialTarget,
+    this.initialZoom = 12,
   });
 
   final List<MountainRoute> routes;
@@ -106,6 +113,18 @@ class RouteMap extends ConsumerStatefulWidget {
   /// location button.
   final bool interactive;
 
+  /// Which SafeCrowd reports to draw.
+  final HazardFilter hazardFilter;
+  final void Function(String reportId)? onHazardTap;
+
+  /// For choosing a point by hand.
+  final void Function(double lat, double lng)? onMapTap;
+  final ({double lat, double lng})? picked;
+
+  /// Used when there is no [focus] route.
+  final ({double lat, double lng})? initialTarget;
+  final double initialZoom;
+
   @override
   ConsumerState<RouteMap> createState() => _RouteMapState();
 }
@@ -113,6 +132,10 @@ class RouteMap extends ConsumerStatefulWidget {
 class _RouteMapState extends ConsumerState<RouteMap> {
   ml.MapLibreMapController? _controller;
   final Map<String, String> _routeByCircle = {};
+  final Map<String, String> _hazardByCircle = {};
+  List<ml.Circle> _hazardCircles = [];
+  ml.Circle? _pickedCircle;
+  bool _hazardsDrawing = false;
   ml.Line? _track;
   bool _styleReady = false;
   bool _drawing = false;
@@ -121,6 +144,72 @@ class _RouteMapState extends ConsumerState<RouteMap> {
   void didUpdateWidget(RouteMap old) {
     super.didUpdateWidget(old);
     if (widget.track.length != old.track.length) _drawTrack();
+    if (!identical(widget.hazardFilter, old.hazardFilter)) _drawHazards();
+    if (widget.picked != old.picked) _drawPicked();
+  }
+
+  /// Colour by category, size by the reporter's severity; resolved reports
+  /// are faint and examples have an ochre ring.
+  Future<void> _drawHazards() async {
+    final c = _controller;
+    if (c == null || !_styleReady || _hazardsDrawing) return;
+    _hazardsDrawing = true;
+    try {
+      if (_hazardCircles.isNotEmpty) await c.removeCircles(_hazardCircles);
+      _hazardCircles = [];
+      _hazardByCircle.clear();
+      final reports = await ref.read(hazardReportsProvider.future);
+      final now = DateTime.now();
+      final shown = [
+        for (final h in reports)
+          if (widget.hazardFilter.accepts(h, now)) h,
+      ];
+      if (shown.isEmpty) return;
+      final circles = await c.addCircles([
+        for (final h in shown)
+          ml.CircleOptions(
+            geometry: ml.LatLng(h.lat, h.lng),
+            circleRadius: switch (h.severity) {
+              Severity.low => 8,
+              Severity.medium => 10,
+              Severity.high => 12,
+            },
+            circleColor: h.category.hex,
+            circleOpacity: h.active ? 0.95 : 0.4,
+            circleStrokeColor: h.isDemo ? '#D9A441' : '#FFFFFF',
+            circleStrokeWidth: 3,
+          ),
+      ]);
+      _hazardCircles = circles;
+      for (var i = 0; i < circles.length && i < shown.length; i++) {
+        _hazardByCircle[circles[i].id] = shown[i].id;
+      }
+    } catch (e) {
+      debugPrint('Hazards were not drawn: $e');
+    } finally {
+      _hazardsDrawing = false;
+    }
+  }
+
+  Future<void> _drawPicked() async {
+    final c = _controller;
+    if (c == null || !_styleReady) return;
+    try {
+      final old = _pickedCircle;
+      _pickedCircle = null;
+      if (old != null) await c.removeCircle(old);
+      final p = widget.picked;
+      if (p == null) return;
+      _pickedCircle = await c.addCircle(ml.CircleOptions(
+        geometry: ml.LatLng(p.lat, p.lng),
+        circleRadius: 12,
+        circleColor: '#FF5B37',
+        circleStrokeColor: '#FFFFFF',
+        circleStrokeWidth: 4,
+      ));
+    } catch (e) {
+      debugPrint('Point was not drawn: $e');
+    }
   }
 
   Future<void> _drawTrack() async {
@@ -156,6 +245,8 @@ class _RouteMapState extends ConsumerState<RouteMap> {
     controller.onCircleTapped.add((circle) {
       final id = _routeByCircle[circle.id];
       if (id != null) widget.onRouteTap?.call(id);
+      final hazard = _hazardByCircle[circle.id];
+      if (hazard != null) widget.onHazardTap?.call(hazard);
     });
   }
 
@@ -211,21 +302,15 @@ class _RouteMapState extends ConsumerState<RouteMap> {
           _routeByCircle[circle.id] = r.id;
         }
       }
-      final reports = await ref.read(hazardReportsProvider.future);
-      for (final h in reports) {
-        await c.addCircle(ml.CircleOptions(
-          geometry: ml.LatLng(h.lat, h.lng),
-          circleRadius: 8,
-          circleColor: '#E5402B',
-          circleStrokeColor: '#FFFFFF',
-          circleStrokeWidth: 2,
-        ));
-      }
     } catch (e) {
       // The map may have been closed while the markers were being added.
       debugPrint('Markers were not added: $e');
     }
     _styleReady = true;
+    _hazardCircles = [];
+    _pickedCircle = null;
+    if (mounted) await _drawHazards();
+    if (mounted) await _drawPicked();
     if (mounted) await _drawTrack();
   }
 
@@ -250,6 +335,8 @@ class _RouteMapState extends ConsumerState<RouteMap> {
     final hasFix = ref.watch(locationProvider).valueOrNull != null ||
         widget.track.isNotEmpty;
     final focus = widget.focus;
+    ref.listen(hazardReportsProvider, (_, _) => _drawHazards());
+    final target = widget.initialTarget;
     if (!ref.watch(mapsEnabledProvider)) {
       return const ColoredBox(color: Color(0xFF3B3440));
     }
@@ -263,10 +350,18 @@ class _RouteMapState extends ConsumerState<RouteMap> {
           child: ml.MapLibreMap(
             key: ValueKey(style),
             styleString: style,
-            initialCameraPosition: focus == null
-                ? const ml.CameraPosition(
-                    target: ml.LatLng(41.4, 74.8), zoom: 5.4)
-                : fitRoute(focus, box.biggest),
+            initialCameraPosition: focus != null
+                ? fitRoute(focus, box.biggest)
+                : target != null
+                    ? ml.CameraPosition(
+                        target: ml.LatLng(target.lat, target.lng),
+                        zoom: widget.initialZoom)
+                    : const ml.CameraPosition(
+                        target: ml.LatLng(41.4, 74.8), zoom: 5.4),
+            onMapClick: widget.onMapTap == null
+                ? null
+                : (_, latLng) =>
+                    widget.onMapTap!(latLng.latitude, latLng.longitude),
             rotateGesturesEnabled: widget.interactive,
             scrollGesturesEnabled: widget.interactive,
             zoomGesturesEnabled: widget.interactive,

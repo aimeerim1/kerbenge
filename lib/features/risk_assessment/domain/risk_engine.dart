@@ -1,5 +1,6 @@
 import 'dart:math' as math;
 
+import '../../community/domain/hazard.dart';
 import '../../equipment/domain/equipment_engine.dart';
 import '../../profile/domain/tourist_profile.dart';
 import '../../routes/domain/mountain_route.dart';
@@ -51,6 +52,7 @@ class RiskInput {
     required this.ownedEquipment,
     required this.now,
     this.weather,
+    this.hazards = const [],
   });
 
   final MountainRoute route;
@@ -58,6 +60,9 @@ class RiskInput {
   final Set<String> ownedEquipment;
   final WeatherSnapshot? weather;
   final DateTime now;
+
+  /// SafeCrowd reports near the route. Their absence proves nothing.
+  final List<NearbyHazard> hazards;
 }
 
 class RiskAssessment {
@@ -99,7 +104,7 @@ class RiskEngine {
 
     final factors = [
       _weather(x),
-      _terrain(x.route),
+      _terrain(x.route, x.hazards, x.now),
       _experience(x.profile, x.route),
       _gear(required, missing),
       _connectivity(x.route, x.ownedEquipment),
@@ -198,7 +203,37 @@ class RiskEngine {
         notes.isEmpty ? const [Note('r.w_ok')] : notes);
   }
 
-  FactorResult _terrain(MountainRoute r) {
+  /// Extra terrain risk from tourists' reports: worse, better confirmed and
+  /// fresher reports count more. Examples (DEMO) never count.
+  static double crowdRisk(List<NearbyHazard> hazards, DateTime now) {
+    var sum = 0.0;
+    for (final h in hazards) {
+      final r = h.report;
+      if (r.isDemo || !r.active) continue;
+      final severity = switch (r.severity) {
+        Severity.low => 6.0,
+        Severity.medium => 12.0,
+        Severity.high => 22.0,
+      };
+      final trust = switch (r.verification) {
+        Verification.verified => 1.2,
+        Verification.communityConfirmed => 1.0,
+        _ => 0.6,
+      };
+      final age = h.ageDays(now);
+      final fresh = age <= 3 ? 1.0 : (age <= 14 ? 0.7 : 0.4);
+      sum += severity * trust * fresh;
+    }
+    return math.min(sum, 40);
+  }
+
+  FactorResult _terrain(
+      MountainRoute r, List<NearbyHazard> hazards, DateTime now) {
+    final real = [
+      for (final h in hazards)
+        if (!h.report.isDemo && h.report.active) h,
+    ];
+    final crowd = crowdRisk(real, now);
     final difficulty = switch (r.difficulty) {
       Difficulty.easy => 15.0,
       Difficulty.moderate => 40.0,
@@ -206,9 +241,16 @@ class RiskEngine {
       Difficulty.extreme => 95.0,
     };
     final altitude = _scale(r.maxAltitudeM.toDouble(), 1500, 4000);
-    return FactorResult(RiskFactor.terrain, (difficulty + altitude) / 2, [
+    return FactorResult(
+        RiskFactor.terrain,
+        math.min(100, (difficulty + altitude) / 2 + crowd).toDouble(), [
       Note('r.t_diff', {'d': '@diff.${r.difficulty.name}'}),
       Note('r.t_alt', {'m': '${r.maxAltitudeM}'}),
+      if (real.isNotEmpty)
+        Note('r.t_crowd', {
+          'n': '${real.length}',
+          'm': '${real.first.distanceM.round()}',
+        }),
     ]);
   }
 
@@ -295,6 +337,14 @@ class RiskEngine {
           x.route.difficulty.index >= Difficulty.hard.index)
         const Note('crit.beginner'),
       if (missing.any((i) => i.critical)) const Note('crit.gear'),
+      for (final h in x.hazards)
+        if (!h.report.isDemo &&
+            h.report.active &&
+            h.report.severity == Severity.high &&
+            h.distanceM <= 200 &&
+            (h.report.verification == Verification.verified ||
+                h.report.verification == Verification.communityConfirmed))
+          Note('crit.crowd', {'c': '@hz.cat.${h.report.category.name}'}),
     ];
   }
 
@@ -315,6 +365,8 @@ class RiskEngine {
         if (x.route.permitRequired) const Note('rec.permit'),
         if (x.route.coverage != Coverage.good) const Note('rec.map'),
         if (!x.profile.hasEmergencyContact) const Note('rec.contact'),
+        if (x.hazards.any((h) => !h.report.isDemo && h.report.active))
+          const Note('rec.crowd'),
         const Note('rec.tell'),
       ];
 }

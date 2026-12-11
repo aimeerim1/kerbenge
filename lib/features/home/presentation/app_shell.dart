@@ -4,6 +4,7 @@ import 'package:flutter_riverpod/flutter_riverpod.dart';
 import '../../../core/widgets/ui.dart';
 import '../../localization/localization.dart';
 import '../../marketplace/presentation/marketplace_screen.dart';
+import '../../community/application/crowd_sync.dart';
 import '../../mesh_network/application/mesh_controller.dart';
 import '../../mesh_network/presentation/incoming_sos_screen.dart';
 import '../../mesh_network/presentation/mesh_panel.dart';
@@ -52,6 +53,8 @@ class AppShell extends ConsumerWidget {
       }
       showConnectionRequest(context, ref, request);
     });
+    // SafeCrowd sends waiting reports whenever the internet comes back.
+    ref.listen(crowdSyncProvider, (_, _) {});
 
     final scheme = Theme.of(context).colorScheme;
     return Scaffold(

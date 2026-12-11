@@ -3,11 +3,13 @@ import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:sqflite/sqflite.dart';
 
 import '../../../core/database/app_database.dart';
+import '../../community/application/crowd_sync.dart';
 import '../../equipment/data/equipment_repository.dart';
 import '../../profile/data/profile_repository.dart';
 import '../../routes/data/route_repository.dart';
 import '../../routes/domain/mountain_route.dart';
 import '../../weather/data/weather_repository.dart';
+import '../../community/domain/hazard.dart';
 import '../domain/risk_engine.dart';
 
 abstract class RiskHistoryRepository {
@@ -57,6 +59,14 @@ final riskProvider =
   final owned = await ref.watch(ownedEquipmentProvider.future);
   final routes = await ref.watch(routesProvider.future);
   final weather = await ref.watch(weatherProvider(routeId).future);
+  List<NearbyHazard> hazards;
+  try {
+    hazards = await ref.watch(routeHazardsProvider(routeId).future);
+  } catch (e) {
+    // SafeCrowd problems must not stop the assessment.
+    debugPrint('SafeCrowd for risk: $e');
+    hazards = const [];
+  }
 
   final input = RiskInput(
     route: routes.firstWhere((r) => r.id == routeId),
@@ -64,6 +74,7 @@ final riskProvider =
     ownedEquipment: owned,
     weather: weather,
     now: DateTime.now(),
+    hazards: hazards,
   );
   final result = engine.assess(input);
   try {

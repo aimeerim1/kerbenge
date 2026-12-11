@@ -296,7 +296,7 @@ class _HikeScreenState extends ConsumerState<HikeScreen> {
                     child: _Action(
                         Icons.warning_amber_rounded,
                         t('hike.hazard'),
-                        () => openScreen(context, const HazardForm())),
+                        () => openScreen(context, HazardForm(routeId: trip.routeId))),
                   ),
                 ]),
                 _BatteryLine(trip, now),

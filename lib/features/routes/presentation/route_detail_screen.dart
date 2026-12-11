@@ -1,6 +1,7 @@
 import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 
+import '../../community/presentation/hazard_widgets.dart';
 import '../../../core/theme/app_theme.dart';
 import '../../../core/widgets/ui.dart';
 import '../../battery/domain/safe_battery.dart';
@@ -139,6 +140,8 @@ class _Body extends ConsumerWidget {
             WeatherCard(routeId: route.id),
             SectionTitle(t('route.hazards')),
             for (final h in route.hazards) NoticeBox(t('hazard.$h')),
+            SectionTitle(t('hz.route_title')),
+            RouteHazardsCard(routeId: route.id),
             SectionTitle(t('route.gear')),
             _GearSummary(route.id),
             SectionTitle(t('home.offline_maps')),

@@ -8,7 +8,10 @@ import 'package:safetoo/core/location/location_service.dart';
 import 'package:safetoo/core/native/native_bridge.dart';
 import 'package:safetoo/core/network/connectivity_service.dart';
 import 'package:safetoo/features/authentication/data/auth.dart';
+import 'package:safetoo/features/community/application/crowd_sync.dart';
+import 'package:safetoo/features/community/data/crowd_api.dart';
 import 'package:safetoo/features/community/data/hazard_reports.dart';
+import 'package:safetoo/features/community/domain/hazard.dart';
 import 'package:safetoo/features/equipment/data/equipment_repository.dart';
 import 'package:safetoo/features/maps/data/offline_map_service.dart';
 import 'package:safetoo/features/mesh_network/data/mesh_repository.dart';
@@ -320,6 +323,9 @@ class FakeBookingRepository implements BookingRepository {
 }
 
 class FakeTripRepository implements TripRepository {
+  FakeTripRepository([this.done = const []]);
+  final List<TripSummary> done;
+
   @override
   Future<void> start(Trip trip) async {}
 
@@ -333,18 +339,178 @@ class FakeTripRepository implements TripRepository {
   Future<Trip?> loadOpen() async => null;
 
   @override
-  Future<List<TripSummary>> history() async => [];
+  Future<List<TripSummary>> history() async => done;
 }
 
-class FakeHazardRepository implements HazardRepository {
-  @override
-  Future<List<HazardReport>> loadAll() async => [];
+class FakeCrowdRepository implements CrowdRepository {
+  FakeCrowdRepository(this.me);
+  final CrowdIdentity me;
+  final Map<String, HazardReport> rows = {};
+  String? url;
+  DateTime? last;
 
   @override
-  Future<void> add(HazardReport report, {String? photo}) async {}
+  Future<CrowdIdentity> identity() async => me;
 
   @override
-  Future<void> delete(HazardReport report) async {}
+  Future<List<HazardReport>> all() async =>
+      rows.values.toList()..sort((a, b) => b.createdAt.compareTo(a.createdAt));
+
+  @override
+  Future<HazardReport> create(HazardReport report, {String? photo}) async {
+    final x = HazardReport(
+      id: report.id,
+      userId: report.userId,
+      routeId: report.routeId,
+      category: report.category,
+      severity: report.severity,
+      description: report.description,
+      lat: report.lat,
+      lng: report.lng,
+      accuracyM: report.accuracyM,
+      photoPath: photo,
+      createdAt: report.createdAt,
+      updatedAt: report.updatedAt,
+      mine: true,
+    );
+    rows.putIfAbsent(x.id, () => x);
+    return x;
+  }
+
+  @override
+  Future<void> setSync(String id, SyncStatus status, {String? error}) async {
+    final r = rows[id];
+    if (r != null) {
+      rows[id] = r.copyWith(sync: status, syncError: error, clearError: error == null);
+    }
+  }
+
+  @override
+  Future<void> setVote(String id, Vote vote, SyncStatus status) async {
+    final r = rows[id];
+    if (r != null) rows[id] = r.copyWith(myVote: vote, voteSync: status);
+  }
+
+  @override
+  Future<void> saveFromServer(List<HazardReport> reports) async {
+    for (final r in reports) {
+      final o = rows[r.id];
+      if (o == null) {
+        rows[r.id] = r;
+        continue;
+      }
+      if (o.mine && r.userId.isNotEmpty && r.userId != o.userId) continue;
+      final keepVote = o.voteSync != SyncStatus.synced && o.myVote != null;
+      rows[r.id] = o.copyWith(
+        verification: r.verification,
+        confirmations: r.confirmations,
+        photoUrl: r.photoUrl,
+        updatedAt: r.updatedAt,
+        sync: SyncStatus.synced,
+        clearError: true,
+        myVote: keepVote ? o.myVote : r.myVote,
+        voteSync: keepVote ? o.voteSync : SyncStatus.synced,
+      );
+    }
+  }
+
+  @override
+  Future<void> deleteLocal(String id) async {
+    final r = rows[id];
+    if (r != null && r.mine && r.sync != SyncStatus.synced) rows.remove(id);
+  }
+
+  @override
+  Future<String?> serverUrl() async => url;
+
+  @override
+  Future<void> setServerUrl(String? value) async => url = value;
+
+  @override
+  Future<DateTime?> lastUpdate() async => last;
+
+  @override
+  Future<void> setLastUpdate(DateTime time) async => last = time;
+
+  HazardReport byText(String text) =>
+      rows.values.firstWhere((r) => r.description == text);
+}
+
+/// The rules of backend/main.py, in memory. Several phones can share one.
+class FakeCrowdServer implements CrowdApi {
+  bool online = true;
+  final Map<String, Map<String, dynamic>> reports = {};
+  final Map<String, Map<String, String>> votes = {};
+  int creates = 0;
+
+  void _check() {
+    if (!online) {
+      throw const CrowdApiException(CrowdError.unreachable, 'offline');
+    }
+  }
+
+  Map<String, dynamic> _out(String id, String me) {
+    final r = reports[id]!;
+    final v = votes[id] ?? const {};
+    final confirms = v.values.where((x) => x == 'confirm').length;
+    final resolves = v.values.where((x) => x == 'resolve').length;
+    return {
+      ...r,
+      'verification_status': resolves >= 3
+          ? 'RESOLVED'
+          : confirms >= 3
+              ? 'COMMUNITY_CONFIRMED'
+              : 'UNVERIFIED',
+      'confirmation_count': confirms,
+      'my_vote': v[me],
+    };
+  }
+
+  @override
+  Future<HazardReport> create(String baseUrl, CrowdIdentity me, HazardReport report,
+      {List<int>? photo, String? photoType}) async {
+    _check();
+    creates++;
+    final old = reports[report.id];
+    if (old != null && old['user_id'] != me.userId) {
+      throw const CrowdApiException(CrowdError.rejected, '409');
+    }
+    reports.putIfAbsent(
+        report.id,
+        () => {
+              ...report.toCreateJson(),
+              'user_id': me.userId,
+              'updated_at': DateTime.now().toUtc().toIso8601String(),
+              'photo_url': photo == null ? null : '/api/hazards/${report.id}/photo',
+            });
+    return HazardReport.fromServer(_out(report.id, me.userId), me.userId);
+  }
+
+  @override
+  Future<List<HazardReport>> list(String baseUrl, CrowdIdentity me) async {
+    _check();
+    return [
+      for (final id in reports.keys)
+        HazardReport.fromServer(_out(id, me.userId), me.userId),
+    ];
+  }
+
+  @override
+  Future<HazardReport> get(String baseUrl, CrowdIdentity me, String id) async {
+    _check();
+    return HazardReport.fromServer(_out(id, me.userId), me.userId);
+  }
+
+  @override
+  Future<HazardReport> vote(
+      String baseUrl, CrowdIdentity me, String id, Vote vote) async {
+    _check();
+    if (reports[id]?['user_id'] == me.userId) {
+      throw const CrowdApiException(CrowdError.rejected, '403');
+    }
+    (votes[id] ??= {})[me.userId] = vote.name;
+    return HazardReport.fromServer(_out(id, me.userId), me.userId);
+  }
 }
 
 class FakeOfflineMaps implements OfflineMapService {
@@ -360,8 +526,10 @@ class FakeOfflineMaps implements OfflineMapService {
 }
 
 class Fakes {
-  Fakes([String sender = '0a0a0a0a-0a0a-4a0a-8a0a-0a0a0a0a0a0a'])
-      : mesh = FakeMeshRepository(sender);
+  Fakes([String sender = '0a0a0a0a-0a0a-4a0a-8a0a-0a0a0a0a0a0a', FakeCrowdServer? server])
+      : mesh = FakeMeshRepository(sender),
+        crowd = FakeCrowdRepository(CrowdIdentity(sender, 'token-$sender')),
+        server = server ?? FakeCrowdServer();
 
   final profile = FakeProfileRepository();
   final equipment = FakeEquipmentRepository();
@@ -370,13 +538,18 @@ class Fakes {
   final auth = FakeAuthRepository();
   final native = FakeNativeBridge();
   final bookings = FakeBookingRepository();
+  final FakeCrowdRepository crowd;
+  final FakeCrowdServer server;
+  List<TripSummary> trips = const [];
 
   List<Override> get overrides => [
         authRepositoryProvider.overrideWithValue(auth),
         nativeBridgeProvider.overrideWithValue(native),
         bookingRepositoryProvider.overrideWithValue(bookings),
-        tripRepositoryProvider.overrideWithValue(FakeTripRepository()),
-        hazardRepositoryProvider.overrideWithValue(FakeHazardRepository()),
+        tripRepositoryProvider.overrideWithValue(FakeTripRepository(trips)),
+        crowdRepositoryProvider.overrideWithValue(crowd),
+        crowdApiProvider.overrideWithValue(server),
+        networkChangesProvider.overrideWith((ref) => const Stream.empty()),
         profileRepositoryProvider.overrideWithValue(profile),
         equipmentRepositoryProvider.overrideWithValue(equipment),
         packageRepositoryProvider.overrideWithValue(packages),

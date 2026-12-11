@@ -97,10 +97,12 @@ class SqliteTripRepository implements TripRepository {
   @override
   Future<List<TripSummary>> history() async {
     final db = await _db.instance;
-    final rows = await db.query('trips',
-        where: 'finished_at IS NOT NULL',
-        orderBy: 'started_at DESC',
-        limit: 50);
+    final rows = await db.rawQuery('''
+SELECT trips.*,
+  (SELECT MAX(altitude) FROM gps_locations
+   WHERE gps_locations.trip_id = trips.id AND accuracy <= 40) AS max_alt
+FROM trips WHERE finished_at IS NOT NULL
+ORDER BY started_at DESC LIMIT 500''');
     return [
       for (final r in rows)
         TripSummary(
@@ -108,6 +110,7 @@ class SqliteTripRepository implements TripRepository {
           r['route_id']! as String,
           DateTime.fromMillisecondsSinceEpoch(r['started_at']! as int),
           (r['distance_m']! as num).toDouble(),
+          maxAltitudeM: (r['max_alt'] as num?)?.toDouble(),
         ),
     ];
   }

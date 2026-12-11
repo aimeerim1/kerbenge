@@ -14,6 +14,8 @@ import '../../navigation/presentation/trips_screen.dart';
 import '../../settings/settings_controller.dart';
 import '../data/profile_repository.dart';
 import '../domain/tourist_profile.dart';
+import 'climber_card.dart';
+import 'progress_screens.dart';
 
 class ProfileScreen extends ConsumerWidget {
   const ProfileScreen({super.key});
@@ -53,6 +55,7 @@ class _ProfileFormState extends ConsumerState<_ProfileForm> {
   late bool _guide = widget.initial.hasGuide;
   late int _group = widget.initial.groupSize;
   bool _showPassport = false;
+  final _formStart = GlobalKey();
 
   @override
   void dispose() {
@@ -134,8 +137,36 @@ class _ProfileFormState extends ConsumerState<_ProfileForm> {
           Text(t('tab.profile'),
               style: Theme.of(context).textTheme.headlineMedium),
           gap,
-          const _AccountCard(),
+          ClimberCards(onEdit: () {
+            final target = _formStart.currentContext;
+            if (target != null) {
+              Scrollable.ensureVisible(target,
+                  duration: const Duration(milliseconds: 400),
+                  curve: Curves.easeOutCubic);
+            }
+          }),
+          const SizedBox(height: 10),
+          Row(children: [
+            Expanded(
+              child: OutlinedButton.icon(
+                key: const Key('open_level'),
+                onPressed: () => openScreen(context, const LevelScreen()),
+                icon: const Icon(Icons.terrain_outlined),
+                label: Text(t('card.level')),
+              ),
+            ),
+            const SizedBox(width: 10),
+            Expanded(
+              child: OutlinedButton.icon(
+                onPressed: () => openScreen(context, const AwardsScreen()),
+                icon: const Icon(Icons.military_tech_outlined),
+                label: Text(t('award.title')),
+              ),
+            ),
+          ]),
           gap,
+          const _AccountCard(),
+          SectionTitle(t('card.edit'), key: _formStart),
           TextFormField(
             key: const Key('profile_name'),
             controller: _name,
