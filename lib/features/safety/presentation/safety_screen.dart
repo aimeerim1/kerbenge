@@ -1,6 +1,8 @@
 import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 
+import '../../safe_fall/presentation/safe_fall_screens.dart';
+import '../../assistant/presentation/assistant_screen.dart';
 import '../../../core/theme/app_theme.dart';
 import '../../../core/widgets/ui.dart';
 import '../../battery/domain/safe_battery.dart';
@@ -41,6 +43,10 @@ class SafetyScreen extends ConsumerWidget {
           label: const Text('SOS'),
         ),
         const SizedBox(height: 14),
+        _Tool(Icons.support_agent, t('ai.title'), t('ai.tool'),
+            () => openScreen(context, const AssistantScreen())),
+        const SafeFallPanel(),
+        const SizedBox(height: 8),
         _Tool(Icons.hub_outlined, 'SafeMesh', t('safety.mesh'),
             () => openScreen(context, const MeshScreen())),
         _Tool(Icons.report_outlined, 'SafeCrowd', t('safety.crowd'),

@@ -46,6 +46,24 @@ Rules (decided by the server, never taken from the app):
 
 Community confirmation is not an official statement that a route is safe.
 
+## SafeToo Assistant
+
+`POST /api/assistant` answers questions in the app's chat. The AI key stays on
+the server; the phone never sees it.
+
+```bash
+ANTHROPIC_API_KEY=sk-ant-... SAFETOO_AI_MODEL=claude-sonnet-5-5 \
+  uvicorn main:app --host 0.0.0.0 --port 8000
+```
+
+- Body: `language` (ru/ky/en), `messages` (up to 12, the last from the user),
+  `context` (route, tourist profile without name/phone/passport, SafeRisk,
+  weather; up to 12 KB).
+- The system prompt forbids inventing data and promising that a route is safe,
+  and puts 112 first when someone may be in danger.
+- 30 questions per user per hour. Without a key the endpoint answers 503 and
+  the app shows its saved offline guidance instead.
+
 ## Tests
 
 ```bash

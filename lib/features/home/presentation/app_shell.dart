@@ -1,6 +1,8 @@
 import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 
+import '../../safe_fall/presentation/safe_fall_screens.dart';
+import '../../safe_fall/application/safe_fall_controller.dart';
 import '../../../core/widgets/ui.dart';
 import '../../localization/localization.dart';
 import '../../marketplace/presentation/marketplace_screen.dart';
@@ -55,6 +57,11 @@ class AppShell extends ConsumerWidget {
     });
     // SafeCrowd sends waiting reports whenever the internet comes back.
     ref.listen(crowdSyncProvider, (_, _) {});
+    // SafeFall: a possible fall opens the countdown over everything.
+    ref.listen(safeFallProvider.select((s) => s.alert), (before, alert) {
+      if (alert == null || identical(alert, before)) return;
+      openScreen(context, const FallAlertScreen());
+    });
 
     final scheme = Theme.of(context).colorScheme;
     return Scaffold(

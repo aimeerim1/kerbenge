@@ -136,3 +136,42 @@ def test_validation(client, over, code):
 
 def test_unknown_report(client):
     assert client.get("/api/hazards/does-not-exist", headers=user()).status_code == 404
+
+
+def test_assistant(tmp_path, monkeypatch):
+    seen = {}
+
+    def fake(system, messages):
+        seen["system"] = system
+        seen["messages"] = messages
+        return "Позвоните 112."
+
+    app = make_app(str(tmp_path / "a.db"), str(tmp_path / "p"), ai_call=fake)
+    c = TestClient(app)
+    a = user()
+    body = {"language": "ru",
+            "messages": [{"role": "user", "content": "Опасно сегодня?"}],
+            "context": {"route": {"name": "Ала-Арча"}, "safe_risk": {"score_0_100": 41}}}
+    r = c.post("/api/assistant", json=body, headers=a)
+    assert r.status_code == 200, r.text
+    assert r.json()["answer"] == "Позвоните 112."
+    assert "Ала-Арча" in seen["system"] and "Russian" in seen["system"]
+    assert "Never promise" in seen["system"]
+    assert seen["messages"][-1]["content"] == "Опасно сегодня?"
+    # Rules on input.
+    bad = dict(body, messages=[{"role": "assistant", "content": "hi"}])
+    assert c.post("/api/assistant", json=bad, headers=a).status_code == 422
+    big = dict(body, context={"x": "y" * 13000})
+    assert c.post("/api/assistant", json=big, headers=a).status_code == 413
+    assert c.post("/api/assistant", json=body).status_code == 422
+    # Limit per hour.
+    for _ in range(29):
+        c.post("/api/assistant", json=body, headers=a)
+    assert c.post("/api/assistant", json=body, headers=a).status_code == 429
+
+
+def test_assistant_without_key(tmp_path, monkeypatch):
+    monkeypatch.delenv("ANTHROPIC_API_KEY", raising=False)
+    c = TestClient(make_app(str(tmp_path / "b.db"), str(tmp_path / "p")))
+    body = {"messages": [{"role": "user", "content": "hi"}]}
+    assert c.post("/api/assistant", json=body, headers=user()).status_code == 503

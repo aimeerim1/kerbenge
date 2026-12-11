@@ -2,6 +2,7 @@ import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 
 import '../../../core/media/route_photos.dart';
+import '../../assistant/presentation/assistant_screen.dart';
 import '../../community/presentation/hazard_widgets.dart';
 import '../../../core/theme/app_theme.dart';
 import '../../../core/widgets/ui.dart';
@@ -149,6 +150,13 @@ class _Body extends ConsumerWidget {
             for (final h in route.hazards) NoticeBox(t('hazard.$h')),
             SectionTitle(t('hz.route_title')),
             RouteHazardsCard(routeId: route.id),
+            OutlinedButton.icon(
+              key: const Key('ask_assistant'),
+              onPressed: () =>
+                  openScreen(context, AssistantScreen(routeId: route.id)),
+              icon: const Icon(Icons.support_agent),
+              label: Text(t('ai.ask_route')),
+            ),
             SectionTitle(t('route.gear')),
             _GearSummary(route.id),
             SectionTitle(t('home.offline_maps')),

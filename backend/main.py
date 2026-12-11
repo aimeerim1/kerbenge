@@ -4,6 +4,8 @@ Run:  uvicorn main:app --host 0.0.0.0 --port 8000
 Env:  SAFECROWD_DB         path of the SQLite file (default safecrowd.db)
       SAFECROWD_PHOTOS     folder for photos (default photos/)
       SAFECROWD_MODERATOR  token that may set VERIFIED / RESOLVED (optional)
+      ANTHROPIC_API_KEY    enables POST /api/assistant (kept on the server only)
+      SAFETOO_AI_MODEL     model name (default claude-sonnet-5-5)
 
 Identification: every request carries X-User-Id (a UUID made on the phone)
 and X-User-Token (a random secret made on the phone). The first request of an
@@ -20,6 +22,9 @@ Community confirmation is not an official statement about a route.
 from __future__ import annotations
 
 import base64
+import json
+import time
+from collections import defaultdict, deque
 import hashlib
 import hmac
 import os
@@ -28,7 +33,9 @@ import sqlite3
 import threading
 from datetime import datetime, timedelta, timezone
 from pathlib import Path
-from typing import Literal, Optional
+from typing import Callable, List, Literal, Optional
+
+import httpx
 
 from fastapi import Depends, FastAPI, Header, HTTPException, Query
 from fastapi.responses import FileResponse
@@ -121,6 +128,80 @@ class HazardIn(BaseModel):
             raise ValueError("unknown severity")
         return v
 
+class ChatMessage(BaseModel):
+    role: Literal["user", "assistant"]
+    content: str = Field(..., min_length=1, max_length=2000)
+
+
+class AssistantIn(BaseModel):
+    language: Literal["ru", "ky", "en"] = "ru"
+    messages: List[ChatMessage] = Field(..., min_length=1, max_length=12)
+    context: dict = Field(default_factory=dict)
+
+    @field_validator("messages")
+    @classmethod
+    def _last_is_user(cls, v):
+        if v[-1].role != "user":
+            raise ValueError("the last message must be the user's")
+        return v
+
+
+ASSISTANT_LIMIT_PER_HOUR = 30
+MAX_CONTEXT_BYTES = 12000
+LANGUAGE_NAMES = {"ru": "Russian", "ky": "Kyrgyz", "en": "English"}
+
+
+def assistant_system_prompt(language: str, context: dict) -> str:
+    return f"""You are SafeToo Assistant, inside a mountain-safety app for Kyrgyzstan.
+Answer in {LANGUAGE_NAMES[language]}, briefly and practically (short paragraphs or bullets).
+
+Rules:
+- Use only the facts in APP_DATA for this route, the weather, the tourist and the
+  SafeRisk result. If something is missing or stale there, say so; never invent
+  forecasts, distances, heights, times, prices or contacts.
+- Never promise or imply that a route is safe. SafeRisk is an estimate, not a
+  guarantee; community reports are not official.
+- If someone may be in danger now, first say: call 112 (Kyrgyzstan), then give
+  the immediate steps.
+- For health problems give first-aid basics only, no diagnosis, and say when to
+  descend or get medical help.
+- When in doubt, recommend the more conservative choice: a guide, an easier
+  route, another day, or turning back.
+- You cannot send messages, call anyone or change anything in the app.
+
+APP_DATA (from the phone, JSON):
+{json.dumps(context, ensure_ascii=False)}"""
+
+
+def call_anthropic(system: str, messages: list) -> str:
+    key = os.environ.get("ANTHROPIC_API_KEY")
+    if not key:
+        raise HTTPException(503, "assistant not configured")
+    r = httpx.post(
+        "https://api.anthropic.com/v1/messages",
+        headers={
+            "x-api-key": key,
+            "anthropic-version": "2023-06-01",
+            "content-type": "application/json",
+        },
+        json={
+            "model": os.environ.get("SAFETOO_AI_MODEL", "claude-sonnet-5-5"),
+            "max_tokens": 900,
+            "system": system,
+            "messages": messages,
+        },
+        timeout=50,
+    )
+    if r.status_code != 200:
+        raise HTTPException(502, "assistant failed")
+    parts = [b.get("text", "") for b in r.json().get("content", [])
+             if b.get("type") == "text"]
+    text = "\n".join(p for p in parts if p).strip()
+    if not text:
+        raise HTTPException(502, "empty answer")
+    return text
+
+
 class ModeratorIn(BaseModel):
     status: Literal["VERIFIED", "RESOLVED", "NONE"]
 
@@ -142,7 +223,8 @@ class Store:
 
 
 def make_app(db_path: Optional[str] = None, photos: Optional[str] = None,
-             moderator_token: Optional[str] = None) -> FastAPI:
+             moderator_token: Optional[str] = None,
+             ai_call: Optional[Callable[[str, list], str]] = None) -> FastAPI:
     store = Store(db_path or os.environ.get("SAFECROWD_DB", "safecrowd.db"),
                   photos or os.environ.get("SAFECROWD_PHOTOS", "photos"))
     moderator = moderator_token or os.environ.get("SAFECROWD_MODERATOR")
@@ -372,6 +454,30 @@ def make_app(db_path: Optional[str] = None, photos: Optional[str] = None,
                  report_id))
             store.db.commit()
             return out(find(report_id), me)
+
+    # ---- assistant ------------------------------------------------------
+
+    asked: dict = defaultdict(deque)
+    ask_model = ai_call or call_anthropic
+
+    @app.post("/api/assistant")
+    def assistant(body: AssistantIn, me: str = Depends(current_user)):
+        context = body.context
+        if len(json.dumps(context, ensure_ascii=False).encode()) > MAX_CONTEXT_BYTES:
+            raise HTTPException(413, "context too large")
+        now = time.time()
+        with store.lock:
+            times = asked[me]
+            while times and now - times[0] > 3600:
+                times.popleft()
+            if len(times) >= ASSISTANT_LIMIT_PER_HOUR:
+                raise HTTPException(429, "too many questions, try later")
+            times.append(now)
+        answer = ask_model(
+            assistant_system_prompt(body.language, context),
+            [m.model_dump() for m in body.messages],
+        )
+        return {"answer": answer}
 
     return app
 

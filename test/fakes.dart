@@ -4,6 +4,9 @@ import 'dart:io';
 import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:flutter_test/flutter_test.dart';
+import 'package:safetoo/features/assistant/application/assistant_controller.dart';
+import 'package:safetoo/features/safe_fall/application/safe_fall_controller.dart';
+import 'package:safetoo/features/safe_fall/domain/fall_detector.dart';
 import 'package:safetoo/core/location/location_service.dart';
 import 'package:safetoo/core/media/route_photos.dart';
 import 'package:safetoo/core/native/native_bridge.dart';
@@ -343,6 +346,37 @@ class FakeTripRepository implements TripRepository {
   Future<List<TripSummary>> history() async => done;
 }
 
+class FakeSafeFallStore implements SafeFallStore {
+  bool on = true;
+
+  @override
+  Future<bool> enabled() async => on;
+
+  @override
+  Future<void> setEnabled(bool value) async => on = value;
+}
+
+class FakeAssistantApi implements AssistantApi {
+  String answer = 'Ответ ассистента';
+  AssistantException? fail;
+  Map<String, Object?>? lastContext;
+  List<ChatEntry>? lastHistory;
+  String? lastLanguage;
+
+  @override
+  Future<String> ask(String baseUrl, CrowdIdentity me,
+      {required String language,
+      required List<ChatEntry> history,
+      required Map<String, Object?> context}) async {
+    lastContext = context;
+    lastHistory = history;
+    lastLanguage = language;
+    final f = fail;
+    if (f != null) throw f;
+    return answer;
+  }
+}
+
 class FakeCrowdRepository implements CrowdRepository {
   FakeCrowdRepository(this.me);
   final CrowdIdentity me;
@@ -542,6 +576,10 @@ class Fakes {
   final FakeCrowdRepository crowd;
   final FakeCrowdServer server;
   List<TripSummary> trips = const [];
+  bool online = false;
+  final motion = StreamController<MotionSample>.broadcast();
+  final fallStore = FakeSafeFallStore();
+  final assistant = FakeAssistantApi();
 
   List<Override> get overrides => [
         authRepositoryProvider.overrideWithValue(auth),
@@ -562,7 +600,10 @@ class Fakes {
         settingsRepositoryProvider.overrideWithValue(FakeSettingsRepository()),
         riskHistoryProvider.overrideWithValue(FakeRiskHistory()),
         offlineMapServiceProvider.overrideWithValue(FakeOfflineMaps()),
-        onlineProvider.overrideWith((ref) => Stream.value(false)),
+        onlineProvider.overrideWith((ref) => Stream.value(online)),
+        motionSamplesProvider.overrideWithValue(motion.stream),
+        safeFallStoreProvider.overrideWithValue(fallStore),
+        assistantApiProvider.overrideWithValue(assistant),
         mapsEnabledProvider.overrideWithValue(false),
         routePhotosEnabledProvider.overrideWithValue(false),
       ];
