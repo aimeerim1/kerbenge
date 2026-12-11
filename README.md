@@ -49,7 +49,46 @@ test/            Flutter тесттери
 tool/            bootstrap скрипттери жана Android файлдары (manifest, MainActivity.kt)
 .github/         CI: анализ → тест → APK куруу
 ```
+Flutter орнотпостон APK алуу
+Репозиторийди GitHub'ка жүктөңүз (жашыруун .github папкасы менен кошо).
+Actions бөлүмүн ачыңыз — Build APK өзү башталат.
+Жашыл болгондо, барактын ылдый жагынан safetoo-apk файлын жүктөп алыңыз.
 
+Samsung телефондорунда орнотуп жатканда Auto Blocker функциясын убактылуу өчүрүп, кийин кайра күйгүзүңүз.
+
+Кантип иштетүү керек
+1. Телефонго орнотуу (эң оңой жол)
+Android телефондон акыркы релизди ачып, .apk файлын жүктөп алыңыз.
+Файлды ачыңыз. Телефон «белгисиз булактардан орнотууга» уруксат сураса, уруксат бериңиз.
+Орнотуу баскычын басыңыз. Тиркеме Android 7.0 жана жаңыраак версияларда иштейт.
+2. Компьютерде иштетүү (иштеп чыгуучулар үчүн)
+
+Керектүү нерселер: Flutter 3.44 же жаңыраак, JDK 21, Android Studio, Android 7.0 же жаңыраак телефон (USB аркылуу туташкан) же эмулятор.
+
+bash
+git clone https://github.com/aimeerim1/safetoo.git
+cd safetoo
+
+# android/ папкасын түзөт жана уруксаттарды кошот
+bash tool/bootstrap.sh                                    # macOS / Linux
+powershell -ExecutionPolicy Bypass -File tool/bootstrap.ps1   # Windows
+
+flutter test                 # тесттерди иштетүү
+flutter run                  # телефондо же эмулятордо ачуу
+flutter build apk --release  # APK куруу
+
+Даяр APK: build/app/outputs/flutter-apk/app-release.apk
+
+3. Серверди иштетүү (милдеттүү эмес)
+
+SafeCrowd синхрондоосу, Бирге жана онлайн Жардамчы үчүн сервер керек. Сервер жок болсо да тиркеменин калган бөлүгү иштей берет.
+
+bash
+cd backend
+pip install -r requirements.txt
+ANTHROPIC_API_KEY=<ачкыч> uvicorn main:app --host 0.0.0.0 --port 8000
+
+Тиркемеде: SafeCrowd → сервер белгиси → http://<компьютердин-IP>:8000 (телефон менен компьютер бир Wi-Fi тармагында болушу керек).
 
 ## Булактар
 
