@@ -61,6 +61,11 @@ class _Card extends ConsumerWidget {
 
     return OrnamentCard(
       child: Column(crossAxisAlignment: CrossAxisAlignment.stretch, children: [
+        ClipRRect(
+          borderRadius: BorderRadius.circular(18),
+          child: MountainArt(seed: route.id, height: 190, credit: true),
+        ),
+        const SizedBox(height: 12),
         BigText(route.name.of(t.lang), size: 36),
         const SizedBox(height: 2),
         Text(fromYou == null

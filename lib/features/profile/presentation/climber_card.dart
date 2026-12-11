@@ -15,8 +15,8 @@ import '../data/profile_repository.dart';
 import '../domain/climber.dart';
 import '../domain/tourist_profile.dart';
 
-/// The name printed on the card, as in the design.
-const cardBrand = 'KERBENGE';
+/// The name printed on the card.
+const cardBrand = 'SafeToo';
 
 final climberStatsProvider =
     FutureProvider.autoDispose<ClimberStats>((ref) async {

@@ -1,7 +1,7 @@
 name: safetoo
 description: SafeToo - mountain tourism safety assistant for Kyrgyzstan (hackathon MVP).
 publish_to: none
-version: 0.5.0+5
+version: 0.6.0+6
 
 environment:
   # maplibre_gl 0.28.x needs Flutter 3.44+ / Dart 3.12+.

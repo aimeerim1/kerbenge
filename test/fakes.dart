@@ -5,6 +5,7 @@ import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:safetoo/core/location/location_service.dart';
+import 'package:safetoo/core/media/route_photos.dart';
 import 'package:safetoo/core/native/native_bridge.dart';
 import 'package:safetoo/core/network/connectivity_service.dart';
 import 'package:safetoo/features/authentication/data/auth.dart';
@@ -563,6 +564,7 @@ class Fakes {
         offlineMapServiceProvider.overrideWithValue(FakeOfflineMaps()),
         onlineProvider.overrideWith((ref) => Stream.value(false)),
         mapsEnabledProvider.overrideWithValue(false),
+        routePhotosEnabledProvider.overrideWithValue(false),
       ];
 }
 

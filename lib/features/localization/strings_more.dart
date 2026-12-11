@@ -401,4 +401,5 @@ const Map<String, List<String>> moreStrings = {
   'award.explorer_how': ['Пройдите 5 разных маршрутов.', '5 башка жолду басып өтүңүз.', 'Hike 5 different routes.'],
   'award.ten': ['Десять походов', 'Он жүрүш', 'Ten hikes'],
   'award.ten_how': ['Завершите 10 походов.', '10 жүрүштү аяктаңыз.', 'Finish 10 hikes.'],
+  'route.photo': ['Фото', 'Сүрөт', 'Photo'],
 };

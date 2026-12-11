@@ -3,6 +3,7 @@ import 'package:flutter_riverpod/flutter_riverpod.dart';
 
 import '../../features/localization/localization.dart';
 import '../../features/risk_assessment/domain/risk_engine.dart';
+import '../media/route_photos.dart';
 import '../theme/app_theme.dart';
 import 'ethno.dart';
 
@@ -230,25 +231,56 @@ class AsyncBody<T> extends ConsumerWidget {
       );
 }
 
-/// An illustration of a route. It was generated for SafeToo and works offline;
-/// it is not a photograph of the place.
-class MountainArt extends StatelessWidget {
-  const MountainArt({super.key, required this.seed, this.height = 150});
+/// A photo of the place (Wikimedia Commons, kept on the phone after the first
+/// download). Until it is there, or where there is none, a drawn illustration
+/// made for SafeToo shows instead.
+class MountainArt extends ConsumerWidget {
+  const MountainArt(
+      {super.key, required this.seed, this.height = 150, this.credit = false});
 
   /// Route id.
   final String seed;
   final double height;
 
+  /// Shows the author and licence of the photo.
+  final bool credit;
+
   @override
-  Widget build(BuildContext context) => SizedBox(
-        height: height,
-        width: double.infinity,
-        child: Image.asset(
-          'assets/images/route_$seed.jpg',
-          fit: BoxFit.cover,
-          errorBuilder: (_, _, _) => const ColoredBox(color: AppColors.night),
+  Widget build(BuildContext context, WidgetRef ref) {
+    final file = ref.watch(routePhotoFileProvider(seed)).valueOrNull;
+    final drawn = Image.asset(
+      'assets/images/route_$seed.jpg',
+      fit: BoxFit.cover,
+      errorBuilder: (_, _, _) => const ColoredBox(color: AppColors.night),
+    );
+    final photo = routePhotos[seed];
+    return SizedBox(
+      height: height,
+      width: double.infinity,
+      child: Stack(fit: StackFit.expand, children: [
+        AnimatedSwitcher(
+          duration: const Duration(milliseconds: 400),
+          child: file == null
+              ? KeyedSubtree(key: const ValueKey('drawn'), child: drawn)
+              : Image.file(file,
+                  key: const ValueKey('photo'),
+                  fit: BoxFit.cover,
+                  errorBuilder: (_, _, _) => drawn),
         ),
-      );
+        if (credit && file != null && photo != null)
+          Positioned(
+            right: 6,
+            bottom: 6,
+            child: Container(
+              padding: const EdgeInsets.symmetric(horizontal: 6, vertical: 2),
+              color: Colors.black54,
+              child: Text(photo.credit,
+                  style: const TextStyle(fontSize: 9, color: Colors.white)),
+            ),
+          ),
+      ]),
+    );
+  }
 }
 
 /// Large condensed headline.

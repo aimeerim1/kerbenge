@@ -1,6 +1,7 @@
 import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 
+import '../../../core/media/route_photos.dart';
 import '../../community/presentation/hazard_widgets.dart';
 import '../../../core/theme/app_theme.dart';
 import '../../../core/widgets/ui.dart';
@@ -134,6 +135,12 @@ class _Body extends ConsumerWidget {
                 label: Text(t('pkg.title')),
               ),
             ),
+            if (routePhotos[route.id] != null)
+              Padding(
+                padding: const EdgeInsets.only(top: 8),
+                child: Text('${t('route.photo')}: ${routePhotos[route.id]!.credit}',
+                    style: Theme.of(context).textTheme.bodySmall),
+              ),
             SectionTitle(t('route.elevation')),
             AppCard(child: ElevationChart(points: route.points)),
             SectionTitle(t('home.weather')),

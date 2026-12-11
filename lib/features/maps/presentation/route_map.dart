@@ -1,4 +1,6 @@
 import 'dart:math' as math;
+import 'dart:typed_data';
+import 'dart:ui' as ui;
 
 import 'package:flutter/foundation.dart';
 import 'package:flutter/material.dart';
@@ -132,6 +134,7 @@ class RouteMap extends ConsumerStatefulWidget {
 class _RouteMapState extends ConsumerState<RouteMap> {
   ml.MapLibreMapController? _controller;
   final Map<String, String> _routeByCircle = {};
+  final Map<String, String> _routeBySymbol = {};
   final Map<String, String> _hazardByCircle = {};
   List<ml.Circle> _hazardCircles = [];
   ml.Circle? _pickedCircle;
@@ -240,8 +243,94 @@ class _RouteMapState extends ConsumerState<RouteMap> {
     }
   }
 
+  /// Draws "▲ name / height" as a picture, so that it needs no map fonts and
+  /// works offline too.
+  Future<Uint8List> _peakLabel(MountainRoute r, double ratio) async {
+    final t = ref.read(trProvider);
+    final s = ratio;
+    final title = TextPainter(
+      text: TextSpan(
+        text: r.name.of(t.lang),
+        style: TextStyle(
+            fontFamily: 'Golos',
+            fontSize: 13 * s,
+            fontWeight: FontWeight.w700,
+            color: const Color(0xFFF7EFEA)),
+      ),
+      textDirection: TextDirection.ltr,
+      maxLines: 1,
+      ellipsis: '…',
+    )..layout(maxWidth: 170 * s);
+    final sub = TextPainter(
+      text: TextSpan(
+        text: '▲ ${t('unit.m', {'n': groupDigits(r.maxAltitudeM)})}',
+        style: TextStyle(
+            fontFamily: 'Golos',
+            fontSize: 11 * s,
+            fontWeight: FontWeight.w600,
+            color: const Color(0xFFFFE2B8)),
+      ),
+      textDirection: TextDirection.ltr,
+    )..layout();
+    final pad = 7 * s, icon = 24 * s, tail = 8 * s;
+    final w = pad + icon + 7 * s + math.max(title.width, sub.width) + pad * 1.6;
+    final h = pad * 2 + title.height + sub.height;
+    final recorder = ui.PictureRecorder();
+    final canvas = Canvas(recorder);
+    final fill = Paint()..color = const Color(0xF01C1416);
+    final body = RRect.fromLTRBR(0, 0, w, h, Radius.circular(h / 2));
+    canvas.drawRRect(body, fill);
+    canvas.drawRRect(
+        body,
+        Paint()
+          ..color = const Color(0xFFD9A441)
+          ..style = PaintingStyle.stroke
+          ..strokeWidth = 1.5 * s);
+    canvas.drawPath(
+        Path()
+          ..moveTo(w / 2 - tail, h - 1)
+          ..lineTo(w / 2, h + tail)
+          ..lineTo(w / 2 + tail, h - 1)
+          ..close(),
+        fill);
+    final c = Offset(pad + icon / 2, h / 2);
+    canvas.drawCircle(c, icon / 2, Paint()..color = const Color(0xFFFF5B37));
+    final peak = Path()
+      ..moveTo(c.dx - icon * 0.32, c.dy + icon * 0.2)
+      ..lineTo(c.dx - icon * 0.08, c.dy - icon * 0.08)
+      ..lineTo(c.dx + icon * 0.02, c.dy + icon * 0.04)
+      ..lineTo(c.dx + icon * 0.12, c.dy - icon * 0.24)
+      ..lineTo(c.dx + icon * 0.34, c.dy + icon * 0.2)
+      ..close();
+    canvas.drawPath(peak, Paint()..color = const Color(0xFF1C0B06));
+    title.paint(canvas, Offset(pad + icon + 7 * s, pad));
+    sub.paint(canvas, Offset(pad + icon + 7 * s, pad + title.height));
+    final image = await recorder
+        .endRecording()
+        .toImage(w.ceil(), (h + tail + 1).ceil());
+    final png = await image.toByteData(format: ui.ImageByteFormat.png);
+    return png!.buffer.asUint8List();
+  }
+
+  Future<void> _addPeakLabel(
+      ml.MapLibreMapController c, MountainRoute r) async {
+    final ratio = MediaQuery.maybeDevicePixelRatioOf(context) ?? 2.0;
+    final name = 'peak_${r.id}_${ref.read(trProvider).lang}';
+    await c.addImage(name, await _peakLabel(r, ratio));
+    final symbol = await c.addSymbol(ml.SymbolOptions(
+      geometry: ml.LatLng(r.highest.lat, r.highest.lng),
+      iconImage: name,
+      iconAnchor: 'bottom',
+    ));
+    _routeBySymbol[symbol.id] = r.id;
+  }
+
   void _onCreated(ml.MapLibreMapController controller) {
     _controller = controller;
+    controller.onSymbolTapped.add((symbol) {
+      final id = _routeBySymbol[symbol.id];
+      if (id != null) widget.onRouteTap?.call(id);
+    });
     controller.onCircleTapped.add((circle) {
       final id = _routeByCircle[circle.id];
       if (id != null) widget.onRouteTap?.call(id);
@@ -275,14 +364,7 @@ class _RouteMapState extends ConsumerState<RouteMap> {
           lineColor: '#FF5B37',
           lineWidth: 5,
         ));
-        // The highest point, then the start on top of everything.
-        await c.addCircle(ml.CircleOptions(
-          geometry: ml.LatLng(focus.highest.lat, focus.highest.lng),
-          circleRadius: 9,
-          circleColor: '#D9A441',
-          circleStrokeColor: '#FFFFFF',
-          circleStrokeWidth: 3,
-        ));
+        // The start; the summit gets its name label below.
         await c.addCircle(ml.CircleOptions(
           geometry: ml.LatLng(focus.start.lat, focus.start.lng),
           circleRadius: 11,
@@ -290,16 +372,13 @@ class _RouteMapState extends ConsumerState<RouteMap> {
           circleStrokeColor: '#FFFFFF',
           circleStrokeWidth: 3,
         ));
+        await _addPeakLabel(c, focus);
       } else {
+        // A label with the mountain's name on each summit instead of a dot.
+        await c.setSymbolIconAllowOverlap(true);
+        await c.setSymbolIconIgnorePlacement(true);
         for (final r in widget.routes) {
-          final circle = await c.addCircle(ml.CircleOptions(
-            geometry: ml.LatLng(r.start.lat, r.start.lng),
-            circleRadius: 11,
-            circleColor: '#FF5B37',
-            circleStrokeColor: '#FFFFFF',
-            circleStrokeWidth: 3,
-          ));
-          _routeByCircle[circle.id] = r.id;
+          await _addPeakLabel(c, r);
         }
       }
     } catch (e) {
