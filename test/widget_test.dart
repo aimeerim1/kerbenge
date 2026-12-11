@@ -95,6 +95,28 @@ void main() {
     expect(fakes.profile.stored.name, 'Айбек');
   });
 
+  testWidgets('Today shows Ala-Archa with its map and a start button',
+      (tester) async {
+    await pumpApp(tester, Fakes(), const SafeTooApp());
+    expect(find.byKey(const Key('today_go')), findsOneWidget);
+    expect(find.byKey(const Key('today_map')), findsOneWidget);
+    expect(find.text('Ала-Арча (Ак-Сай)'), findsWidgets);
+    expect(find.byKey(const Key('today_gear')), findsOneWidget);
+    expect(tester.takeException(), isNull);
+  });
+
+  testWidgets('equipment ticked in the profile is saved', (tester) async {
+    final fakes = Fakes();
+    await pumpApp(tester, fakes, const SafeTooApp());
+    await tester.tap(find.byKey(const Key('tab_4')));
+    await settle(tester);
+    await tester.ensureVisible(find.byKey(const Key('gear_boots')));
+    await tester.tap(find.byKey(const Key('gear_boots')));
+    await settle(tester);
+    expect(fakes.equipment.owned, contains('boots'));
+    expect(tester.takeException(), isNull);
+  });
+
   for (final id in ['ala_kul', 'jeti_oguz']) {
     testWidgets('the page of $id opens', (tester) async {
       await pumpApp(

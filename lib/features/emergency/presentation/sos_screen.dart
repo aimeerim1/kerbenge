@@ -183,7 +183,7 @@ class _SosScreenState extends ConsumerState<SosScreen> {
             )
           else
             NoticeBox(t('rec.contact')),
-          SectionTitle(t('sos.type')),
+          SectionTitle(t('sos.type'), ornament: false),
           Wrap(spacing: 8, children: [
             for (final type in _types)
               ChoiceChip(
@@ -192,7 +192,7 @@ class _SosScreenState extends ConsumerState<SosScreen> {
                 onSelected: (_) => setState(() => _type = type),
               ),
           ]),
-          SectionTitle(t('sos.mesh')),
+          SectionTitle(t('sos.mesh'), ornament: false),
           NoticeBox(t('sos.test_mode'),
               color: AppColors.warning, icon: Icons.science_outlined),
           const MeshPanel(),
@@ -214,7 +214,7 @@ class _SosScreenState extends ConsumerState<SosScreen> {
             ),
           ),
           if (messages.isNotEmpty) ...[
-            SectionTitle(t('sos.history')),
+            SectionTitle(t('sos.history'), ornament: false),
             for (final m in messages)
               Padding(
                 padding: const EdgeInsets.only(bottom: 8),

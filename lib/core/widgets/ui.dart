@@ -4,6 +4,7 @@ import 'package:flutter_riverpod/flutter_riverpod.dart';
 import '../../features/localization/localization.dart';
 import '../../features/risk_assessment/domain/risk_engine.dart';
 import '../theme/app_theme.dart';
+import 'ethno.dart';
 
 Future<T?> openScreen<T>(BuildContext context, Widget screen) =>
     Navigator.of(context).push<T>(MaterialPageRoute(builder: (_) => screen));
@@ -46,23 +47,38 @@ Color riskColor(RiskLevel level) => switch (level) {
       RiskLevel.veryHigh || RiskLevel.closed => AppColors.emergency,
     };
 
+/// A heading. [ornament] adds the ram's-horn motif; leave it off on
+/// emergency screens, which stay plain.
 class SectionTitle extends StatelessWidget {
-  const SectionTitle(this.text, {super.key, this.trailing});
+  const SectionTitle(this.text,
+      {super.key, this.trailing, this.ornament = true});
   final String text;
   final Widget? trailing;
+  final bool ornament;
 
   @override
   Widget build(BuildContext context) => Padding(
         padding: const EdgeInsets.fromLTRB(0, 24, 0, 10),
         child: Row(children: [
-          Expanded(
+          if (ornament) ...[const HornMotif(), const SizedBox(width: 10)],
+          Flexible(
+            flex: 4,
+            fit: ornament ? FlexFit.loose : FlexFit.tight,
             child: Text(text,
                 style: Theme.of(context)
                     .textTheme
                     .titleLarge
                     ?.copyWith(fontSize: 28)),
           ),
-          if (trailing != null) trailing!,
+          if (ornament) ...[
+            const SizedBox(width: 10),
+            Expanded(
+              child: Container(
+                  height: 1.5,
+                  color: AppColors.ochre.withValues(alpha: 0.45)),
+            ),
+          ],
+          if (trailing != null) ...[const SizedBox(width: 8), trailing!],
         ]),
       );
 }

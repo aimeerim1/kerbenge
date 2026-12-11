@@ -5,15 +5,18 @@ import 'package:flutter_riverpod/flutter_riverpod.dart';
 
 import '../../../core/theme/app_theme.dart';
 import '../../../core/widgets/ui.dart';
+import '../../../core/widgets/ethno.dart';
 import '../../emergency/presentation/sos_screen.dart';
 import '../../localization/localization.dart';
 import '../../routes/domain/mountain_route.dart';
-import '../../routes/presentation/route_detail_screen.dart';
 import '../../safe_return/domain/safe_return.dart';
 import '../../weather/domain/weather.dart';
 
 /// "How much light is left": one-day routes drawn as mountains on a time axis
 /// that ends at sunset. All times are Kyrgyz.
+/// The route shown on the Today screen. Ala-Archa, near Bishkek, by default.
+final todayRouteProvider = StateProvider<String>((ref) => 'ala_archa');
+
 class TodayHero extends ConsumerStatefulWidget {
   const TodayHero({super.key, required this.routes});
   final List<MountainRoute> routes;
@@ -25,7 +28,6 @@ class TodayHero extends ConsumerStatefulWidget {
 class _TodayHeroState extends ConsumerState<TodayHero> {
   /// Different lengths, so that the mountains do not cover each other.
   static const _ids = ['ala_archa', 'jeti_oguz', 'konorchek'];
-  int _selected = 1;
 
   @override
   Widget build(BuildContext context) {
@@ -34,7 +36,9 @@ class _TodayHeroState extends ConsumerState<TodayHero> {
       for (final id in _ids) ...widget.routes.where((r) => r.id == id),
     ];
     if (routes.isEmpty) return const SizedBox.shrink();
-    final selected = math.min(_selected, routes.length - 1);
+    final chosen = ref.watch(todayRouteProvider);
+    final found = routes.indexWhere((r) => r.id == chosen);
+    final selected = found < 0 ? 0 : found;
     final route = routes[selected];
     final light =
         nextDaylight(route.start.lat, route.start.lng, DateTime.now());
@@ -43,7 +47,6 @@ class _TodayHeroState extends ConsumerState<TodayHero> {
     final plans = [
       for (final r in routes) DayPlan(r, light.start, light.sunset),
     ];
-    final plan = plans[selected];
     final surface = Theme.of(context).colorScheme.surface;
     final top = MediaQuery.paddingOf(context).top;
     String clock(DateTime d) => formatTime(toKyrgyzTime(d));
@@ -59,8 +62,8 @@ class _TodayHeroState extends ConsumerState<TodayHero> {
             altitudes: [for (final r in routes) r.maxAltitudeM],
           );
           return GestureDetector(
-            onTapUp: (d) => setState(
-                () => _selected = layout.nearest(d.localPosition.dx)),
+            onTapUp: (d) => ref.read(todayRouteProvider.notifier).state =
+                routes[layout.nearest(d.localPosition.dx)].id,
             child: Stack(children: [
               Positioned.fill(
                 child: CustomPaint(
@@ -87,6 +90,8 @@ class _TodayHeroState extends ConsumerState<TodayHero> {
                 child: Row(
                     crossAxisAlignment: CrossAxisAlignment.start,
                     children: [
+                      TundukMark(size: 34, color: AppColors.peach),
+                      const SizedBox(width: 12),
                       Expanded(
                         child: Column(
                             crossAxisAlignment: CrossAxisAlignment.start,
@@ -122,37 +127,6 @@ class _TodayHeroState extends ConsumerState<TodayHero> {
             ]),
           );
         }),
-      ),
-      Padding(
-        padding: const EdgeInsets.symmetric(horizontal: 16),
-        child: AppCard(
-          child:
-              Column(crossAxisAlignment: CrossAxisAlignment.stretch, children: [
-            BigText(route.name.of(t.lang), size: 32),
-            const SizedBox(height: 6),
-            Text(t('today.plan', {
-              'h': formatClock(plan.total),
-              'c': clock(plan.home),
-            })),
-            const SizedBox(height: 2),
-            Text(
-              plan.reserve.isNegative
-                  ? t('today.late')
-                  : t('today.reserve', {'x': formatClock(plan.reserve)}),
-              style: TextStyle(
-                  fontWeight: FontWeight.w700,
-                  color: plan.inTime
-                      ? Theme.of(context).colorScheme.secondary
-                      : Theme.of(context).colorScheme.error),
-            ),
-            const SizedBox(height: 14),
-            FilledButton(
-              onPressed: () =>
-                  openScreen(context, RouteDetailScreen(routeId: route.id)),
-              child: Text(t('today.choose')),
-            ),
-          ]),
-        ),
       ),
     ]);
   }

@@ -3,6 +3,7 @@ import 'package:flutter_riverpod/flutter_riverpod.dart';
 
 import '../../../core/theme/app_theme.dart';
 import '../../../core/utils/geo.dart';
+import '../../../core/widgets/ethno.dart';
 import '../../../core/widgets/ui.dart';
 import '../../emergency/presentation/sos_screen.dart';
 import '../../localization/localization.dart';
@@ -55,6 +56,8 @@ class WelcomeScreen extends ConsumerWidget {
                             crossAxisAlignment: CrossAxisAlignment.start,
                             children: [
                               Row(children: [
+                                const TundukMark(size: 38),
+                                const SizedBox(width: 10),
                                 const BigText('SafeToo',
                                     size: 32, color: AppColors.cream),
                                 const Spacer(),
@@ -76,13 +79,21 @@ class WelcomeScreen extends ConsumerWidget {
                       Column(
                           crossAxisAlignment: CrossAxisAlignment.stretch,
                           children: [
+                            Text(t('welcome.greeting'),
+                                style: const TextStyle(
+                                    color: AppColors.ochre,
+                                    fontSize: 17,
+                                    fontWeight: FontWeight.w700)),
+                            const SizedBox(height: 8),
                             BigText(t('welcome.title'),
                                 size: 64, color: AppColors.cream),
                             const SizedBox(height: 14),
                             Text(t('welcome.text'),
                                 style: const TextStyle(
                                     color: AppColors.cream, fontSize: 17)),
-                            const SizedBox(height: 22),
+                            const SizedBox(height: 16),
+                            const HornBand(),
+                            const SizedBox(height: 14),
                             FilledButton(
                               key: const Key('welcome_register'),
                               onPressed: () => openScreen(

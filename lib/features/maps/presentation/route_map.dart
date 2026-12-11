@@ -1,3 +1,5 @@
+import 'dart:math' as math;
+
 import 'package:flutter/foundation.dart';
 import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
@@ -27,6 +29,33 @@ final mapStyleProvider = FutureProvider.autoDispose<String>((ref) async {
   return online ? onlineStyleUrl : fallbackStyleAsset;
 });
 
+/// False in widget tests, where the native map cannot run.
+final mapsEnabledProvider = Provider<bool>((ref) => true);
+
+/// A camera that fits the whole route into a view of [size].
+ml.CameraPosition fitRoute(MountainRoute route, Size size) {
+  final lats = route.points.map((p) => p.lat);
+  final lngs = route.points.map((p) => p.lng);
+  final south = lats.reduce(math.min), north = lats.reduce(math.max);
+  final west = lngs.reduce(math.min), east = lngs.reduce(math.max);
+  // Web Mercator: 0 at the top of the world, 1 at the bottom.
+  double y(double lat) {
+    final s = math.sin(lat * math.pi / 180);
+    return 0.5 - math.log((1 + s) / (1 - s)) / (4 * math.pi);
+  }
+
+  double log2(double v) => math.log(v) / math.ln2;
+  final dx = (east - west) / 360;
+  final dy = (y(south) - y(north)).abs();
+  var zoom = 14.0;
+  if (dx > 0) zoom = math.min(zoom, log2(size.width * 0.7 / (256 * dx)));
+  if (dy > 0) zoom = math.min(zoom, log2(size.height * 0.6 / (256 * dy)));
+  return ml.CameraPosition(
+    target: ml.LatLng((south + north) / 2, (west + east) / 2),
+    zoom: zoom.clamp(5.0, 15.0).toDouble(),
+  );
+}
+
 class RouteMap extends ConsumerStatefulWidget {
   const RouteMap({
     super.key,
@@ -35,6 +64,7 @@ class RouteMap extends ConsumerStatefulWidget {
     this.onRouteTap,
     this.track = const [],
     this.topInset = 12,
+    this.interactive = true,
   });
 
   final List<MountainRoute> routes;
@@ -46,6 +76,10 @@ class RouteMap extends ConsumerStatefulWidget {
   /// The path recorded during the hike.
   final List<TrackPoint> track;
   final double topInset;
+
+  /// False for a small preview inside a scrolling page: no gestures and no
+  /// location button.
+  final bool interactive;
 
   @override
   ConsumerState<RouteMap> createState() => _RouteMapState();
@@ -109,19 +143,30 @@ class _RouteMapState extends ConsumerState<RouteMap> {
       if (focus != null) {
         await c.addLine(ml.LineOptions(
           geometry: [for (final p in focus.points) ml.LatLng(p.lat, p.lng)],
-          lineColor: '#8F86CF',
-          lineWidth: 3,
-          lineOpacity: 0.8,
+          lineColor: '#FFFFFF',
+          lineWidth: 8,
+          lineOpacity: 0.7,
         ));
-        for (final p in focus.points) {
-          await c.addCircle(ml.CircleOptions(
-            geometry: ml.LatLng(p.lat, p.lng),
-            circleRadius: 5,
-            circleColor: '#FFFFFF',
-            circleStrokeColor: '#8F86CF',
-            circleStrokeWidth: 2,
-          ));
-        }
+        await c.addLine(ml.LineOptions(
+          geometry: [for (final p in focus.points) ml.LatLng(p.lat, p.lng)],
+          lineColor: '#8F86CF',
+          lineWidth: 5,
+        ));
+        // The highest point, then the start on top of everything.
+        await c.addCircle(ml.CircleOptions(
+          geometry: ml.LatLng(focus.highest.lat, focus.highest.lng),
+          circleRadius: 9,
+          circleColor: '#D9A441',
+          circleStrokeColor: '#FFFFFF',
+          circleStrokeWidth: 3,
+        ));
+        await c.addCircle(ml.CircleOptions(
+          geometry: ml.LatLng(focus.start.lat, focus.start.lng),
+          circleRadius: 11,
+          circleColor: '#FF5B37',
+          circleStrokeColor: '#FFFFFF',
+          circleStrokeWidth: 3,
+        ));
       } else {
         for (final r in widget.routes) {
           final circle = await c.addCircle(ml.CircleOptions(
@@ -173,22 +218,27 @@ class _RouteMapState extends ConsumerState<RouteMap> {
     final hasFix = ref.watch(locationProvider).valueOrNull != null ||
         widget.track.isNotEmpty;
     final focus = widget.focus;
+    if (!ref.watch(mapsEnabledProvider)) {
+      return const ColoredBox(color: Color(0xFF3B3440));
+    }
 
     return AsyncBody<String>(
       value: ref.watch(mapStyleProvider),
       onRetry: () => ref.invalidate(mapStyleProvider),
       skeletonHeight: 300,
-      builder: (style) => Stack(children: [
+      builder: (style) => LayoutBuilder(builder: (context, box) => Stack(children: [
         Positioned.fill(
           child: ml.MapLibreMap(
             key: ValueKey(style),
             styleString: style,
-            initialCameraPosition: ml.CameraPosition(
-              target: focus == null
-                  ? const ml.LatLng(41.4, 74.8)
-                  : ml.LatLng(focus.highest.lat, focus.highest.lng),
-              zoom: focus == null ? 5.4 : 10.5,
-            ),
+            initialCameraPosition: focus == null
+                ? const ml.CameraPosition(
+                    target: ml.LatLng(41.4, 74.8), zoom: 5.4)
+                : fitRoute(focus, box.biggest),
+            rotateGesturesEnabled: widget.interactive,
+            scrollGesturesEnabled: widget.interactive,
+            zoomGesturesEnabled: widget.interactive,
+            tiltGesturesEnabled: widget.interactive,
             myLocationEnabled: hasFix,
             onMapCreated: _onCreated,
             onStyleLoadedCallback: _onStyleLoaded,
@@ -205,7 +255,7 @@ class _RouteMapState extends ConsumerState<RouteMap> {
               _MapNote(t('map.no_tiles'), Icons.cloud_off),
           ]),
         ),
-        Positioned(
+        if (widget.interactive) Positioned(
           right: 16,
           bottom: 48,
           child: FloatingActionButton(
@@ -225,7 +275,7 @@ class _RouteMapState extends ConsumerState<RouteMap> {
                 style: TextStyle(fontSize: 10, color: Colors.black87)),
           ),
         ),
-      ]),
+      ])),
     );
   }
 }

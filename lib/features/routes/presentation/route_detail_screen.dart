@@ -1,7 +1,6 @@
 import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 
-import '../../../core/location/location_service.dart';
 import '../../../core/theme/app_theme.dart';
 import '../../../core/widgets/ui.dart';
 import '../../battery/domain/safe_battery.dart';
@@ -11,11 +10,9 @@ import '../../equipment/domain/equipment_engine.dart';
 import '../../equipment/presentation/equipment_screen.dart';
 import '../../localization/localization.dart';
 import '../../maps/presentation/download_map_button.dart';
-import '../../navigation/data/trip_controller.dart';
-import '../../navigation/presentation/hike_screen.dart';
+import '../../navigation/presentation/start_hike.dart';
 import '../../packages/presentation/package_screen.dart';
 import '../../risk_assessment/application/risk_providers.dart';
-import '../../risk_assessment/domain/risk_engine.dart';
 import '../../risk_assessment/presentation/risk_screen.dart';
 import '../../safe_return/domain/safe_return.dart';
 import '../../weather/data/weather_repository.dart';
@@ -56,44 +53,7 @@ class _Body extends ConsumerWidget {
     final notice = route.notice;
     final closed = notice?.closed ?? false;
 
-    Future<void> startTrip() async {
-      final risk = ref.read(riskProvider(route.id)).valueOrNull?.assessment;
-      if (risk != null && risk.level.index >= RiskLevel.high.index) {
-        final go = await showDialog<bool>(
-          context: context,
-          builder: (dialog) => AlertDialog(
-            icon: const Icon(Icons.warning_amber_rounded,
-                color: AppColors.emergency),
-            title: Text(t('risk.${risk.level.name}')),
-            content: Text(risk.criticalWarnings.isEmpty
-                ? t('route.confirm_start')
-                : risk.criticalWarnings.map(t.note).join('\n\n')),
-            actions: [
-              TextButton(
-                  onPressed: () => Navigator.pop(dialog, true),
-                  child: Text(t('route.start_anyway'))),
-              FilledButton(
-                  onPressed: () => Navigator.pop(dialog, false),
-                  child: Text(t('common.cancel'))),
-            ],
-          ),
-        );
-        if (go != true) return;
-      }
-      try {
-        if (ref.read(tripProvider).valueOrNull == null) {
-          await ref.read(tripProvider.notifier).start(route.id);
-        } else if (context.mounted) {
-          showMessage(context, t('hike.already'));
-        }
-        if (context.mounted) await openScreen(context, const HikeScreen());
-      } on LocationException catch (e) {
-        if (context.mounted) showMessage(context, t('loc.${e.problem.name}'));
-      } catch (e) {
-        debugPrint('The hike did not start: $e');
-        if (context.mounted) showMessage(context, t('common.error'));
-      }
-    }
+    Future<void> startTrip() => startHike(context, ref, route);
 
     final light = route.days == 1
         ? nextDaylight(start.lat, start.lng, DateTime.now())

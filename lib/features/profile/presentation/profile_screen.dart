@@ -4,7 +4,10 @@ import 'package:flutter_riverpod/flutter_riverpod.dart';
 
 import '../../../core/theme/app_theme.dart';
 import '../../../core/widgets/ui.dart';
+import '../../../core/widgets/ethno.dart';
 import '../../authentication/data/auth.dart';
+import '../../equipment/data/equipment_repository.dart';
+import '../../equipment/domain/equipment_engine.dart';
 import '../../localization/localization.dart';
 import '../../marketplace/presentation/bookings_screen.dart';
 import '../../navigation/presentation/trips_screen.dart';
@@ -229,6 +232,7 @@ class _ProfileFormState extends ConsumerState<_ProfileForm> {
             onPressed: _save,
             child: Text(t('common.save')),
           ),
+          const _GearSection(),
           SectionTitle(t('settings.title')),
           SegmentedButton<String>(
             showSelectedIcon: false,
@@ -324,9 +328,26 @@ class _AccountCard extends ConsumerWidget {
 
     return AppCard(
       child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
-        Text(session.guest ? t('auth.is_guest') : session.name,
-            style: Theme.of(context).textTheme.titleLarge),
-        Text(session.guest ? t('auth.guest_note') : session.login),
+        Row(children: [
+          Container(
+            width: 60,
+            height: 60,
+            alignment: Alignment.center,
+            decoration: const BoxDecoration(
+                color: AppColors.shyrdakRed, shape: BoxShape.circle),
+            child: const TundukMark(size: 40, color: AppColors.peach),
+          ),
+          const SizedBox(width: 14),
+          Expanded(
+            child: Column(
+                crossAxisAlignment: CrossAxisAlignment.start,
+                children: [
+                  Text(session.guest ? t('auth.is_guest') : session.name,
+                      style: Theme.of(context).textTheme.titleLarge),
+                  Text(session.guest ? t('auth.guest_note') : session.login),
+                ]),
+          ),
+        ]),
         const SizedBox(height: 8),
         Wrap(spacing: 4, children: [
           TextButton.icon(
@@ -353,5 +374,45 @@ class _AccountCard extends ConsumerWidget {
         ]),
       ]),
     );
+  }
+}
+
+/// Equipment that the tourist owns. Saved at once, separately from the form,
+/// and used by SafeEquipment and SafeRisk on every route.
+class _GearSection extends ConsumerWidget {
+  const _GearSection();
+
+  @override
+  Widget build(BuildContext context, WidgetRef ref) {
+    final t = ref.watch(trProvider);
+    final owned =
+        ref.watch(ownedEquipmentProvider).valueOrNull ?? const <String>{};
+    final have = allEquipment.where(owned.contains).length;
+    return Column(crossAxisAlignment: CrossAxisAlignment.stretch, children: [
+      SectionTitle(t('profile.gear'),
+          trailing: Text(t('profile.gear_count',
+              {'n': '$have', 'all': '${allEquipment.length}'}))),
+      Text(t('profile.gear_note')),
+      const SizedBox(height: 8),
+      Card(
+        child: Column(children: [
+          for (final id in allEquipment)
+            CheckboxListTile(
+              key: Key('gear_$id'),
+              value: owned.contains(id),
+              title: Text(t('gear.$id')),
+              onChanged: (v) async {
+                try {
+                  await ref
+                      .read(ownedEquipmentProvider.notifier)
+                      .toggle(id, v ?? false);
+                } catch (_) {
+                  if (context.mounted) showMessage(context, t('common.error'));
+                }
+              },
+            ),
+        ]),
+      ),
+    ]);
   }
 }

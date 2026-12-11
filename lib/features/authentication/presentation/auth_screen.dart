@@ -1,6 +1,8 @@
 import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 
+import '../../../core/theme/app_theme.dart';
+import '../../../core/widgets/ethno.dart';
 import '../../../core/widgets/ui.dart';
 import '../../localization/localization.dart';
 import '../data/auth.dart';
@@ -78,8 +80,18 @@ class _AuthScreenState extends ConsumerState<AuthScreen> {
           padding: const EdgeInsets.fromLTRB(24, 8, 24, 32),
           child:
               Column(crossAxisAlignment: CrossAxisAlignment.stretch, children: [
-            BigText(t(register ? 'auth.register' : 'auth.signin'), size: 48),
-            const SizedBox(height: 8),
+            Row(children: [
+              TundukMark(
+                  size: 44, color: Theme.of(context).colorScheme.primary),
+              const SizedBox(width: 14),
+              Expanded(
+                child: BigText(t(register ? 'auth.register' : 'auth.signin'),
+                    size: 48),
+              ),
+            ]),
+            const SizedBox(height: 12),
+            HornBand(color: AppColors.ochre.withValues(alpha: 0.6)),
+            const SizedBox(height: 12),
             Text(t('auth.local_note')),
             const SizedBox(height: 22),
             if (register) ...[

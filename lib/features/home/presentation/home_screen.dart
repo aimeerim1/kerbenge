@@ -18,9 +18,7 @@ import '../../weather/data/weather_repository.dart';
 import '../../weather/presentation/weather_card.dart';
 import 'app_shell.dart';
 import 'today_hero.dart';
-
-/// The route whose weather and warnings are shown on the home screen.
-const String featuredRouteId = 'ala_kul';
+import 'today_route_card.dart';
 
 class HomeScreen extends ConsumerWidget {
   const HomeScreen({super.key});
@@ -33,6 +31,7 @@ class HomeScreen extends ConsumerWidget {
     final name = profile?.name.trim() ?? '';
 
     final hiking = ref.watch(tripProvider).valueOrNull != null;
+    final featuredRouteId = ref.watch(todayRouteProvider);
 
     return RefreshIndicator(
       onRefresh: () async {
@@ -54,6 +53,8 @@ class HomeScreen extends ConsumerWidget {
             child: Column(
               crossAxisAlignment: CrossAxisAlignment.stretch,
               children: [
+          const SizedBox(height: 16),
+          const TodayRouteCard(),
           const SizedBox(height: 16),
           if (hiking) ...[
             FilledButton.icon(
@@ -92,7 +93,7 @@ class HomeScreen extends ConsumerWidget {
           SectionTitle(t('home.warnings')),
           const _Warnings(),
           SectionTitle(t('home.weather')),
-          const WeatherCard(routeId: featuredRouteId, showRouteName: true),
+          WeatherCard(routeId: featuredRouteId, showRouteName: true),
           SectionTitle(t('home.popular')),
           AsyncBody<List<MountainRoute>>(
             value: routes,
@@ -168,6 +169,7 @@ class _Warnings extends ConsumerWidget {
   @override
   Widget build(BuildContext context, WidgetRef ref) {
     final t = ref.watch(trProvider);
+    final featuredRouteId = ref.watch(todayRouteProvider);
     return AsyncBody<RiskView>(
       value: ref.watch(riskProvider(featuredRouteId)),
       onRetry: () => ref.invalidate(riskProvider(featuredRouteId)),
@@ -193,6 +195,7 @@ class _Recommended extends ConsumerWidget {
   @override
   Widget build(BuildContext context, WidgetRef ref) {
     final t = ref.watch(trProvider);
+    final featuredRouteId = ref.watch(todayRouteProvider);
     return AsyncBody<RiskView>(
       value: ref.watch(riskProvider(featuredRouteId)),
       onRetry: () => ref.invalidate(riskProvider(featuredRouteId)),

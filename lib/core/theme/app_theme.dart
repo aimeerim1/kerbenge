@@ -11,6 +11,10 @@ abstract final class AppColors {
   static const night = Color(0xFF1B1A35);
   static const lilac = Color(0xFF8F86CF);
 
+  // Shyrdak felt colours, for ornaments only.
+  static const ochre = Color(0xFFD9A441);
+  static const shyrdakRed = Color(0xFF8E2018);
+
   // Meaning of colours in notices and risk levels.
   static const emerald = Color(0xFF3FAE74);
   static const mountainBlue = lilac;

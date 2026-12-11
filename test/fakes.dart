@@ -12,6 +12,7 @@ import 'package:safetoo/features/community/data/hazard_reports.dart';
 import 'package:safetoo/features/emergency/data/sos_repository.dart';
 import 'package:safetoo/features/equipment/data/equipment_repository.dart';
 import 'package:safetoo/features/maps/data/offline_map_service.dart';
+import 'package:safetoo/features/maps/presentation/route_map.dart';
 import 'package:safetoo/features/marketplace/data/booking_repository.dart';
 import 'package:safetoo/features/marketplace/data/service_repository.dart';
 import 'package:safetoo/features/marketplace/domain/service_offer.dart';
@@ -346,6 +347,7 @@ class Fakes {
         riskHistoryProvider.overrideWithValue(FakeRiskHistory()),
         offlineMapServiceProvider.overrideWithValue(FakeOfflineMaps()),
         onlineProvider.overrideWith((ref) => Stream.value(false)),
+        mapsEnabledProvider.overrideWithValue(false),
       ];
 }
 

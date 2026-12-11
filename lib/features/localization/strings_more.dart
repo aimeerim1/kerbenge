@@ -3,6 +3,22 @@
 const Map<String, List<String>> moreStrings = {
   'common.open': ['Открыть', 'Ачуу', 'Open'],
 
+  'welcome.greeting': ['Жолуң шыдыр болсун!', 'Жолуң шыдыр болсун!', 'Жолуң шыдыр болсун!'],
+  'today.from_you': ['{n} км от вас', 'Сизден {n} км', '{n} km from you'],
+  'today.round_trip': ['Туда и обратно', 'Барып-келүү', 'Round trip'],
+  'today.elev': ['Набор высоты', 'Көтөрүлүү', 'Elevation gain'],
+  'today.going': ['Иду сюда', 'Ушул жакка барам', 'I\'m going here'],
+  'today.details': ['Подробнее о маршруте', 'Жол тууралуу толугураак', 'Route details'],
+  'today.map_hint': ['Нажмите на карту, чтобы открыть её целиком', 'Толук ачуу үчүн картаны басыңыз', 'Tap the map to open it in full'],
+  'today.gear': ['Снаряжение для маршрута: есть {n} из {all}', 'Жолго жабдык: {all} ичинен {n} бар', 'Equipment for this route: {n} of {all}'],
+  'profile.gear': ['Моё снаряжение', 'Менин жабдыктарым', 'My equipment'],
+  'profile.gear_count': ['{n} из {all}', '{all} ичинен {n}', '{n} of {all}'],
+  'profile.gear_note': [
+    'Отметьте, что у вас есть. Сохраняется сразу и учитывается в оценке риска на всех маршрутах.',
+    'Сизде бар нерселерди белгилеңиз. Дароо сакталат жана бардык жолдордун тобокелдик баасында эске алынат.',
+    'Tick what you have. It is saved at once and used in the risk assessment of every route.',
+  ],
+
   'welcome.title': ['Успей до темноты', 'Караңгыга чейин үлгүр', 'Back before dark'],
   'welcome.text': [
     'Выберите маршрут. Посчитаем риск и вернётесь ли вы засветло.',
@@ -59,7 +75,6 @@ const Map<String, List<String>> moreStrings = {
   'today.plan': ['Примерно {h} ч, дома в {c}', 'Болжол менен {h} саат, үйдө {c}', 'About {h} h, home at {c}'],
   'today.reserve': ['Запас до темноты {x}', 'Караңгыга чейин {x}', '{x} to spare before dark'],
   'today.late': ['Вернуться засветло не получится', 'Жарыкта кайтууга үлгүрбөйсүз', 'You will not be back in daylight'],
-  'today.choose': ['Выбрать', 'Тандоо', 'Choose'],
 
   'bar.start': ['выход', 'чыгуу', 'start'],
   'bar.turn': ['разворот', 'кайтуу', 'turn'],
