@@ -349,7 +349,12 @@ class MeshController extends Notifier<MeshState> {
         if (m.type == MeshType.sos) {
           state = state.copyWith(alert: m);
           unawaited(_native.alarm());
-          unawaited(HapticFeedback.heavyImpact());
+          try {
+            unawaited(HapticFeedback.heavyImpact().catchError((Object _) {}));
+          } catch (_) {
+            // No vibration (for example in tests): the alarm and the screen
+            // still warn the person.
+          }
           if (m.hops < maxHops) {
             final others = [
               for (final p in state.connected)

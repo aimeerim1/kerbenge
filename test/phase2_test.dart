@@ -14,6 +14,8 @@ import 'package:safetoo/features/safe_return/domain/safe_return.dart';
 import 'fakes.dart';
 
 void main() {
+  TestWidgetsFlutterBinding.ensureInitialized();
+
   group('Sun', () {
     void near(DateTime a, DateTime b, int minutes) => expect(
         a.difference(b).inMinutes.abs(), lessThanOrEqualTo(minutes),
@@ -308,7 +310,6 @@ void main() {
       expect(a.mesh.byText('Сынган бут').status, DeliveryStatus.peerReceived);
 
       // A copy that arrives again is confirmed but not stored twice.
-      await b.native.events.close().then((_) {}, onError: (_) {});
       final before = b.mesh.messages.length;
       await phoneB
           .read(meshRepositoryProvider)
