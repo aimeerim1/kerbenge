@@ -175,3 +175,94 @@ def test_assistant_without_key(tmp_path, monkeypatch):
     c = TestClient(make_app(str(tmp_path / "b.db"), str(tmp_path / "p")))
     body = {"messages": [{"role": "user", "content": "hi"}]}
     assert c.post("/api/assistant", json=body, headers=user()).status_code == 503
+
+
+def trip(**over):
+    body = {
+        "trip_id": str(uuid.uuid4()),
+        "route_id": "ala_archa",
+        "start_at": (datetime.now(timezone.utc) + timedelta(days=2)).isoformat(),
+        "meet_point": "Alplager gate",
+        "pace": "medium",
+        "min_experience": "beginner",
+        "max_people": 3,
+        "women_only": False,
+        "note": "",
+        "name": "Aibek",
+        "experience": "experienced",
+        "hikes": 12,
+        "phone": "+996 555 123 456",
+    }
+    body.update(over)
+    return body
+
+
+def joiner(name="Aida", adult=True):
+    return {"name": name, "experience": "beginner", "hikes": 0,
+            "phone": "+996700000000", "message": "Hi", "adult": adult}
+
+
+def test_together_flow(client):
+    owner, a, b, c = user(), user(), user(), user()
+    t = client.post("/api/trips", json=trip(), headers=owner).json()
+    tid = t["trip_id"]
+    assert t["going"] == 1 and t["is_owner"]
+    # Others see the trip but not the phone numbers.
+    seen = client.get(f"/api/trips/{tid}", headers=a).json()
+    assert all(m["phone"] is None for m in seen["members"])
+    assert client.post(f"/api/trips/{tid}/join", json=joiner(adult=False), headers=a).status_code == 422
+    r = client.post(f"/api/trips/{tid}/join", json=joiner(), headers=a).json()
+    assert r["my_status"] == "REQUESTED"
+    # Not a member yet: no chat.
+    assert client.get(f"/api/trips/{tid}/messages", headers=a).status_code == 403
+    # Only the organiser decides.
+    assert client.post(f"/api/trips/{tid}/members/{a['X-User-Id']}/approve", headers=b).status_code == 403
+    o = client.post(f"/api/trips/{tid}/members/{a['X-User-Id']}/approve", headers=owner).json()
+    assert o["going"] == 2
+    mine = client.get(f"/api/trips/{tid}", headers=a).json()
+    phones = {m["name"]: m["phone"] for m in mine["members"]}
+    assert phones["Aibek"] == "+996 555 123 456"
+    # Full group.
+    client.post(f"/api/trips/{tid}/join", json=joiner("B"), headers=b)
+    client.post(f"/api/trips/{tid}/join", json=joiner("C"), headers=c)
+    assert client.post(f"/api/trips/{tid}/members/{b['X-User-Id']}/approve", headers=owner).status_code == 200
+    assert client.post(f"/api/trips/{tid}/members/{c['X-User-Id']}/approve", headers=owner).status_code == 409
+    client.post(f"/api/trips/{tid}/members/{c['X-User-Id']}/reject", headers=owner)
+    assert client.post(f"/api/trips/{tid}/join", json=joiner("C"), headers=c).status_code == 403
+    # Chat and check-ins.
+    client.post(f"/api/trips/{tid}/messages", json={"text": "See you at 7"}, headers=owner)
+    msgs = client.get(f"/api/trips/{tid}/messages", headers=a).json()["items"]
+    assert [m["text"] for m in msgs] == ["See you at 7"]
+    assert client.post(f"/api/trips/{tid}/checkin", json={"kind": "back"}, headers=c).status_code == 403
+    d = client.post(f"/api/trips/{tid}/checkin", json={"kind": "back"}, headers=a).json()
+    back = {m["name"]: m["back_at"] for m in d["members"]}
+    assert back["Aida"] is not None and back["Aibek"] is None
+    # Leaving and cancelling.
+    assert client.post(f"/api/trips/{tid}/leave", json={}, headers=a).json()["my_status"] == "LEFT"
+    assert client.post(f"/api/trips/{tid}/cancel", headers=a).status_code == 403
+    assert client.post(f"/api/trips/{tid}/cancel", headers=owner).json()["status"] == "CANCELLED"
+
+
+def test_together_list_and_reports(client):
+    owner = user()
+    t = client.post("/api/trips", json=trip(), headers=owner).json()
+    client.post("/api/trips", json=trip(route_id="ala_kul"), headers=owner)
+    other = user()
+    items = client.get("/api/trips?route_id=ala_archa", headers=other).json()["items"]
+    assert [x["trip_id"] for x in items] == [t["trip_id"]]
+    for _ in range(3):
+        client.post(f"/api/trips/{t['trip_id']}/report", json={"reason": "fake"}, headers=user())
+    items = client.get("/api/trips?route_id=ala_archa", headers=other).json()["items"]
+    assert items == []
+    assert len(client.get("/api/trips?route_id=ala_archa", headers=owner).json()["items"]) == 1
+
+
+@pytest.mark.parametrize("over", [
+    {"start_at": (datetime.now(timezone.utc) - timedelta(days=1)).isoformat()},
+    {"max_people": 1},
+    {"pace": "crazy"},
+    {"phone": "call me"},
+    {"meet_point": ""},
+])
+def test_trip_validation(client, over):
+    assert client.post("/api/trips", json=trip(**over), headers=user()).status_code == 422

@@ -1,6 +1,7 @@
 import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 
+import '../../together/presentation/together_screens.dart';
 import '../../../core/media/route_photos.dart';
 import '../../assistant/presentation/assistant_screen.dart';
 import '../../community/presentation/hazard_widgets.dart';
@@ -150,6 +151,9 @@ class _Body extends ConsumerWidget {
             for (final h in route.hazards) NoticeBox(t('hazard.$h')),
             SectionTitle(t('hz.route_title')),
             RouteHazardsCard(routeId: route.id),
+            SectionTitle(t('tg.title')),
+            RouteGroupsCard(routeId: route.id),
+            const SizedBox(height: 8),
             OutlinedButton.icon(
               key: const Key('ask_assistant'),
               onPressed: () =>

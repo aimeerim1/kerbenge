@@ -1,6 +1,7 @@
 import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 
+import '../../together/presentation/together_screens.dart';
 import '../../safe_fall/presentation/safe_fall_screens.dart';
 import '../../assistant/presentation/assistant_screen.dart';
 import '../../../core/theme/app_theme.dart';
@@ -45,6 +46,8 @@ class SafetyScreen extends ConsumerWidget {
         const SizedBox(height: 14),
         _Tool(Icons.support_agent, t('ai.title'), t('ai.tool'),
             () => openScreen(context, const AssistantScreen())),
+        _Tool(Icons.groups_outlined, t('tg.title'), t('tg.tool'),
+            () => openScreen(context, const TogetherScreen())),
         const SafeFallPanel(),
         const SizedBox(height: 8),
         _Tool(Icons.hub_outlined, 'SafeMesh', t('safety.mesh'),

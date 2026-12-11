@@ -78,6 +78,50 @@ CREATE TABLE IF NOT EXISTS hazards (
   updated_at TEXT NOT NULL,
   moderator_status TEXT
 );
+CREATE TABLE IF NOT EXISTS trips (
+  trip_id TEXT PRIMARY KEY,
+  owner_id TEXT NOT NULL,
+  route_id TEXT NOT NULL,
+  start_at TEXT NOT NULL,
+  turn_at TEXT,
+  meet_point TEXT NOT NULL,
+  pace TEXT NOT NULL,
+  min_experience TEXT NOT NULL,
+  max_people INTEGER NOT NULL,
+  women_only INTEGER NOT NULL,
+  note TEXT NOT NULL,
+  status TEXT NOT NULL,
+  created_at TEXT NOT NULL
+);
+CREATE TABLE IF NOT EXISTS trip_members (
+  trip_id TEXT NOT NULL REFERENCES trips(trip_id),
+  user_id TEXT NOT NULL,
+  name TEXT NOT NULL,
+  experience TEXT NOT NULL,
+  hikes INTEGER NOT NULL,
+  phone TEXT NOT NULL,
+  message TEXT NOT NULL,
+  status TEXT NOT NULL,
+  started_at TEXT,
+  back_at TEXT,
+  updated_at TEXT NOT NULL,
+  PRIMARY KEY (trip_id, user_id)
+);
+CREATE TABLE IF NOT EXISTS trip_messages (
+  id INTEGER PRIMARY KEY AUTOINCREMENT,
+  trip_id TEXT NOT NULL REFERENCES trips(trip_id),
+  user_id TEXT NOT NULL,
+  name TEXT NOT NULL,
+  text TEXT NOT NULL,
+  created_at TEXT NOT NULL
+);
+CREATE TABLE IF NOT EXISTS trip_reports (
+  trip_id TEXT NOT NULL REFERENCES trips(trip_id),
+  user_id TEXT NOT NULL,
+  reason TEXT NOT NULL,
+  created_at TEXT NOT NULL,
+  PRIMARY KEY (trip_id, user_id)
+);
 CREATE TABLE IF NOT EXISTS votes (
   report_id TEXT NOT NULL REFERENCES hazards(report_id),
   user_id TEXT NOT NULL REFERENCES users(user_id),
@@ -200,6 +244,70 @@ def call_anthropic(system: str, messages: list) -> str:
     if not text:
         raise HTTPException(502, "empty answer")
     return text
+
+
+EXPERIENCES = ("beginner", "intermediate", "experienced")
+PHONE_RE = re.compile(r"^\+?[0-9 ()-]{6,20}$")
+TRIP_REPORTS_TO_HIDE = 3
+
+
+class TripIn(BaseModel):
+    trip_id: str
+    route_id: str = Field(..., min_length=2, max_length=64)
+    start_at: datetime
+    turn_at: Optional[datetime] = None
+    meet_point: str = Field(..., min_length=3, max_length=200)
+    pace: Literal["slow", "medium", "fast"]
+    min_experience: Literal["beginner", "intermediate", "experienced"]
+    max_people: int = Field(..., ge=2, le=15)
+    women_only: bool = False
+    note: str = Field("", max_length=1000)
+    name: str = Field(..., min_length=1, max_length=60)
+    experience: Literal["beginner", "intermediate", "experienced"]
+    hikes: int = Field(0, ge=0, le=10000)
+    phone: str
+
+    @field_validator("trip_id")
+    @classmethod
+    def _id(cls, v: str) -> str:
+        if not ID_RE.match(v):
+            raise ValueError("trip_id must be 8-64 letters, digits or -")
+        return v
+
+    @field_validator("phone")
+    @classmethod
+    def _phone(cls, v: str) -> str:
+        if not PHONE_RE.match(v.strip()):
+            raise ValueError("bad phone")
+        return v.strip()
+
+
+class JoinIn(BaseModel):
+    name: str = Field(..., min_length=1, max_length=60)
+    experience: Literal["beginner", "intermediate", "experienced"]
+    hikes: int = Field(0, ge=0, le=10000)
+    phone: str
+    message: str = Field("", max_length=500)
+    adult: bool
+
+    @field_validator("phone")
+    @classmethod
+    def _phone(cls, v: str) -> str:
+        if not PHONE_RE.match(v.strip()):
+            raise ValueError("bad phone")
+        return v.strip()
+
+
+class TextIn(BaseModel):
+    text: str = Field(..., min_length=1, max_length=1000)
+
+
+class CheckIn(BaseModel):
+    kind: Literal["start", "back"]
+
+
+class ReportIn(BaseModel):
+    reason: str = Field(..., min_length=3, max_length=500)
 
 
 class ModeratorIn(BaseModel):
@@ -454,6 +562,274 @@ def make_app(db_path: Optional[str] = None, photos: Optional[str] = None,
                  report_id))
             store.db.commit()
             return out(find(report_id), me)
+
+    # ---- Бирге: going together -------------------------------------------
+    # Phone numbers are shown only to approved members of the same trip.
+    # Members who are not back by the turn-back time plus two hours are
+    # listed as "not back" for the others; the server sends nothing itself.
+
+    def trip_row(trip_id: str) -> sqlite3.Row:
+        if not ID_RE.match(trip_id):
+            raise HTTPException(404, "not found")
+        row = store.db.execute(
+            "SELECT * FROM trips WHERE trip_id = ?", (trip_id,)).fetchone()
+        if row is None:
+            raise HTTPException(404, "not found")
+        return row
+
+    def member(trip_id: str, user_id: str) -> Optional[sqlite3.Row]:
+        return store.db.execute(
+            "SELECT * FROM trip_members WHERE trip_id = ? AND user_id = ?",
+            (trip_id, user_id)).fetchone()
+
+    def approved(trip_id: str, user_id: str) -> bool:
+        m = member(trip_id, user_id)
+        return m is not None and m["status"] == "APPROVED"
+
+    def trip_out(row: sqlite3.Row, me: str, full: bool) -> dict:
+        members = store.db.execute(
+            "SELECT * FROM trip_members WHERE trip_id = ? "
+            "ORDER BY updated_at", (row["trip_id"],)).fetchall()
+        going = [m for m in members if m["status"] == "APPROVED"]
+        mine = next((m for m in members if m["user_id"] == me), None)
+        inside = mine is not None and mine["status"] == "APPROVED"
+        owner = row["owner_id"] == me
+        out = {
+            "trip_id": row["trip_id"],
+            "route_id": row["route_id"],
+            "start_at": row["start_at"],
+            "turn_at": row["turn_at"],
+            "meet_point": row["meet_point"],
+            "pace": row["pace"],
+            "min_experience": row["min_experience"],
+            "max_people": row["max_people"],
+            "women_only": bool(row["women_only"]),
+            "note": row["note"],
+            "status": row["status"],
+            "owner_name": next((m["name"] for m in members
+                                if m["user_id"] == row["owner_id"]), ""),
+            "is_owner": owner,
+            "my_status": mine["status"] if mine else None,
+            "going": len(going),
+            "requests": sum(1 for m in members if m["status"] == "REQUESTED")
+            if owner else 0,
+        }
+        if full:
+            visible = []
+            for m in members:
+                if m["status"] == "APPROVED" or (owner and m["status"] == "REQUESTED") \
+                        or m["user_id"] == me:
+                    visible.append({
+                        "user_id": m["user_id"],
+                        "name": m["name"],
+                        "experience": m["experience"],
+                        "hikes": m["hikes"],
+                        "status": m["status"],
+                        "message": m["message"] if owner or m["user_id"] == me else "",
+                        "phone": m["phone"] if (inside and m["status"] == "APPROVED")
+                        or m["user_id"] == me else None,
+                        "started_at": m["started_at"],
+                        "back_at": m["back_at"],
+                        "is_owner": m["user_id"] == row["owner_id"],
+                    })
+            out["members"] = visible
+        return out
+
+    def reported(trip_id: str) -> int:
+        return store.db.execute(
+            "SELECT COUNT(*) FROM trip_reports WHERE trip_id = ?",
+            (trip_id,)).fetchone()[0]
+
+    @app.post("/api/trips", status_code=201)
+    def create_trip(body: TripIn, me: str = Depends(current_user)):
+        start = body.start_at if body.start_at.tzinfo else \
+            body.start_at.replace(tzinfo=timezone.utc)
+        if start < datetime.now(timezone.utc) - timedelta(hours=1):
+            raise HTTPException(422, "start_at is in the past")
+        if start > datetime.now(timezone.utc) + timedelta(days=120):
+            raise HTTPException(422, "start_at is too far ahead")
+        turn = body.turn_at
+        if turn is not None and turn.tzinfo is None:
+            turn = turn.replace(tzinfo=timezone.utc)
+        with store.lock:
+            old = store.db.execute("SELECT owner_id FROM trips WHERE trip_id = ?",
+                                   (body.trip_id,)).fetchone()
+            if old is not None:
+                if old["owner_id"] != me:
+                    raise HTTPException(409, "trip_id is taken")
+                return trip_out(trip_row(body.trip_id), me, True)
+            stamp = now_iso()
+            store.db.execute(
+                "INSERT INTO trips VALUES (?,?,?,?,?,?,?,?,?,?,?,?,?)",
+                (body.trip_id, me, body.route_id,
+                 start.astimezone(timezone.utc).isoformat(),
+                 turn.astimezone(timezone.utc).isoformat() if turn else None,
+                 body.meet_point.strip(), body.pace, body.min_experience,
+                 body.max_people, int(body.women_only), body.note.strip(),
+                 "OPEN", stamp))
+            store.db.execute(
+                "INSERT INTO trip_members VALUES (?,?,?,?,?,?,?,?,NULL,NULL,?)",
+                (body.trip_id, me, body.name.strip(), body.experience,
+                 body.hikes, body.phone, "", "APPROVED", stamp))
+            store.db.commit()
+            return trip_out(trip_row(body.trip_id), me, True)
+
+    @app.get("/api/trips")
+    def list_trips(me: str = Depends(current_user),
+                   route_id: Optional[str] = None):
+        since = (datetime.now(timezone.utc) - timedelta(hours=12)).isoformat()
+        with store.lock:
+            sql = ("SELECT * FROM trips WHERE (start_at > ? AND status = 'OPEN') "
+                   "OR trip_id IN (SELECT trip_id FROM trip_members "
+                   "WHERE user_id = ? AND status IN ('APPROVED','REQUESTED'))")
+            args: list = [since, me]
+            rows = store.db.execute(sql + " ORDER BY start_at", args).fetchall()
+            items = []
+            for r in rows:
+                if route_id and r["route_id"] != route_id:
+                    continue
+                mine = member(r["trip_id"], me)
+                if mine is None and reported(r["trip_id"]) >= TRIP_REPORTS_TO_HIDE:
+                    continue
+                items.append(trip_out(r, me, False))
+        return {"items": items}
+
+    @app.get("/api/trips/{trip_id}")
+    def get_trip(trip_id: str, me: str = Depends(current_user)):
+        with store.lock:
+            return trip_out(trip_row(trip_id), me, True)
+
+    @app.post("/api/trips/{trip_id}/join")
+    def join(trip_id: str, body: JoinIn, me: str = Depends(current_user)):
+        if not body.adult:
+            raise HTTPException(422, "only for adults (18+)")
+        with store.lock:
+            row = trip_row(trip_id)
+            if row["status"] != "OPEN":
+                raise HTTPException(409, "trip is not open")
+            m = member(trip_id, me)
+            if m is not None and m["status"] in ("APPROVED", "REQUESTED"):
+                return trip_out(row, me, True)
+            if m is not None and m["status"] == "REJECTED":
+                raise HTTPException(403, "the organiser declined")
+            stamp = now_iso()
+            store.db.execute(
+                "INSERT INTO trip_members VALUES (?,?,?,?,?,?,?,?,NULL,NULL,?) "
+                "ON CONFLICT(trip_id, user_id) DO UPDATE SET "
+                "name=excluded.name, experience=excluded.experience, "
+                "hikes=excluded.hikes, phone=excluded.phone, "
+                "message=excluded.message, status='REQUESTED', "
+                "updated_at=excluded.updated_at",
+                (trip_id, me, body.name.strip(), body.experience, body.hikes,
+                 body.phone, body.message.strip(), "REQUESTED", stamp))
+            store.db.commit()
+            return trip_out(trip_row(trip_id), me, True)
+
+    def decide(trip_id: str, user_id: str, me: str, status: str) -> dict:
+        with store.lock:
+            row = trip_row(trip_id)
+            if row["owner_id"] != me:
+                raise HTTPException(403, "organiser only")
+            m = member(trip_id, user_id)
+            if m is None or user_id == me:
+                raise HTTPException(404, "no such request")
+            if status == "APPROVED":
+                going = store.db.execute(
+                    "SELECT COUNT(*) FROM trip_members WHERE trip_id = ? "
+                    "AND status = 'APPROVED'", (trip_id,)).fetchone()[0]
+                if going >= row["max_people"]:
+                    raise HTTPException(409, "the group is full")
+            store.db.execute(
+                "UPDATE trip_members SET status = ?, updated_at = ? "
+                "WHERE trip_id = ? AND user_id = ?",
+                (status, now_iso(), trip_id, user_id))
+            store.db.commit()
+            return trip_out(trip_row(trip_id), me, True)
+
+    @app.post("/api/trips/{trip_id}/members/{user_id}/approve")
+    def approve(trip_id: str, user_id: str, me: str = Depends(current_user)):
+        return decide(trip_id, user_id, me, "APPROVED")
+
+    @app.post("/api/trips/{trip_id}/members/{user_id}/reject")
+    def reject(trip_id: str, user_id: str, me: str = Depends(current_user)):
+        return decide(trip_id, user_id, me, "REJECTED")
+
+    @app.post("/api/trips/{trip_id}/leave")
+    def leave(trip_id: str, me: str = Depends(current_user)):
+        with store.lock:
+            row = trip_row(trip_id)
+            if row["owner_id"] == me:
+                raise HTTPException(409, "the organiser cancels instead")
+            store.db.execute(
+                "UPDATE trip_members SET status = 'LEFT', updated_at = ? "
+                "WHERE trip_id = ? AND user_id = ?", (now_iso(), trip_id, me))
+            store.db.commit()
+            return trip_out(trip_row(trip_id), me, True)
+
+    @app.post("/api/trips/{trip_id}/cancel")
+    def cancel_trip(trip_id: str, me: str = Depends(current_user)):
+        with store.lock:
+            if trip_row(trip_id)["owner_id"] != me:
+                raise HTTPException(403, "organiser only")
+            store.db.execute("UPDATE trips SET status = 'CANCELLED' "
+                             "WHERE trip_id = ?", (trip_id,))
+            store.db.commit()
+            return trip_out(trip_row(trip_id), me, True)
+
+    @app.post("/api/trips/{trip_id}/checkin")
+    def checkin(trip_id: str, body: CheckIn, me: str = Depends(current_user)):
+        with store.lock:
+            trip_row(trip_id)
+            if not approved(trip_id, me):
+                raise HTTPException(403, "members only")
+            column = "started_at" if body.kind == "start" else "back_at"
+            store.db.execute(
+                f"UPDATE trip_members SET {column} = ?, updated_at = ? "
+                "WHERE trip_id = ? AND user_id = ?",
+                (now_iso(), now_iso(), trip_id, me))
+            store.db.commit()
+            return trip_out(trip_row(trip_id), me, True)
+
+    @app.get("/api/trips/{trip_id}/messages")
+    def messages(trip_id: str, me: str = Depends(current_user)):
+        with store.lock:
+            trip_row(trip_id)
+            if not approved(trip_id, me):
+                raise HTTPException(403, "members only")
+            rows = store.db.execute(
+                "SELECT * FROM trip_messages WHERE trip_id = ? "
+                "ORDER BY id DESC LIMIT 200", (trip_id,)).fetchall()
+        return {"items": [
+            {"id": r["id"], "user_id": r["user_id"], "name": r["name"],
+             "text": r["text"], "created_at": r["created_at"],
+             "mine": r["user_id"] == me}
+            for r in reversed(rows)]}
+
+    @app.post("/api/trips/{trip_id}/messages", status_code=201)
+    def post_message(trip_id: str, body: TextIn,
+                     me: str = Depends(current_user)):
+        with store.lock:
+            trip_row(trip_id)
+            m = member(trip_id, me)
+            if m is None or m["status"] != "APPROVED":
+                raise HTTPException(403, "members only")
+            store.db.execute(
+                "INSERT INTO trip_messages (trip_id, user_id, name, text, "
+                "created_at) VALUES (?,?,?,?,?)",
+                (trip_id, me, m["name"], body.text.strip(), now_iso()))
+            store.db.commit()
+        return messages(trip_id, me)
+
+    @app.post("/api/trips/{trip_id}/report")
+    def report_trip(trip_id: str, body: ReportIn,
+                    me: str = Depends(current_user)):
+        with store.lock:
+            trip_row(trip_id)
+            store.db.execute(
+                "INSERT OR REPLACE INTO trip_reports VALUES (?,?,?,?)",
+                (trip_id, me, body.reason.strip(), now_iso()))
+            store.db.commit()
+        return {"ok": True}
 
     # ---- assistant ------------------------------------------------------
 

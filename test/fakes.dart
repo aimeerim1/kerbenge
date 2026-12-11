@@ -4,6 +4,8 @@ import 'dart:io';
 import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:flutter_test/flutter_test.dart';
+import 'package:safetoo/features/together/data/together_api.dart';
+import 'package:safetoo/features/together/domain/group_trip.dart';
 import 'package:safetoo/features/assistant/application/assistant_controller.dart';
 import 'package:safetoo/features/safe_fall/application/safe_fall_controller.dart';
 import 'package:safetoo/features/safe_fall/domain/fall_detector.dart';
@@ -377,6 +379,181 @@ class FakeAssistantApi implements AssistantApi {
   }
 }
 
+class MemoryTogetherCache implements TogetherCache {
+  final Map<String, String> values = {};
+
+  @override
+  Future<String?> read(String key) async => values[key];
+
+  @override
+  Future<void> write(String key, String value) async => values[key] = value;
+}
+
+/// The Бирге rules of backend/main.py in memory; phones can share one.
+class FakeTogetherServer implements TogetherApi {
+  bool online = true;
+  final Map<String, Map<String, dynamic>> trips = {};
+  final Map<String, Map<String, Map<String, dynamic>>> members = {};
+  final Map<String, List<Map<String, dynamic>>> chat = {};
+  final List<String> reports = [];
+
+  void _check() {
+    if (!online) throw const TogetherException(TogetherError.unreachable);
+  }
+
+  GroupTrip _out(String id, String me) {
+    final t = trips[id]!;
+    final ms = members[id]!;
+    final mine = ms[me];
+    final inside = mine?['status'] == 'APPROVED';
+    final owner = t['owner'] == me;
+    return GroupTrip.fromJson({
+      ...t,
+      'trip_id': id,
+      'is_owner': owner,
+      'my_status': mine?['status'],
+      'going': ms.values.where((m) => m['status'] == 'APPROVED').length,
+      'requests':
+          owner ? ms.values.where((m) => m['status'] == 'REQUESTED').length : 0,
+      'owner_name': ms[t['owner']]!['name'],
+      'members': [
+        for (final e in ms.entries)
+          if (e.value['status'] == 'APPROVED' ||
+              (owner && e.value['status'] == 'REQUESTED') ||
+              e.key == me)
+            {
+              ...e.value,
+              'user_id': e.key,
+              'is_owner': e.key == t['owner'],
+              'phone': (inside && e.value['status'] == 'APPROVED') || e.key == me
+                  ? e.value['phone']
+                  : null,
+            },
+      ],
+    });
+  }
+
+  @override
+  Future<List<GroupTrip>> list(String base, CrowdIdentity me,
+      {String? routeId}) async {
+    _check();
+    return [
+      for (final id in trips.keys)
+        if (routeId == null || trips[id]!['route_id'] == routeId)
+          _out(id, me.userId),
+    ];
+  }
+
+  @override
+  Future<GroupTrip> get(String base, CrowdIdentity me, String id) async {
+    _check();
+    return _out(id, me.userId);
+  }
+
+  @override
+  Future<GroupTrip> create(String base, CrowdIdentity me, NewTrip trip) async {
+    _check();
+    final j = trip.toJson();
+    trips[trip.id] = {...j, 'owner': me.userId, 'status': 'OPEN'};
+    members[trip.id] = {
+      me.userId: {
+        'name': trip.name,
+        'experience': trip.experience,
+        'hikes': trip.hikes,
+        'phone': trip.phone,
+        'message': '',
+        'status': 'APPROVED',
+      },
+    };
+    return _out(trip.id, me.userId);
+  }
+
+  @override
+  Future<GroupTrip> join(String base, CrowdIdentity me, String id,
+      {required String name,
+      required String experience,
+      required int hikes,
+      required String phone,
+      required String message,
+      required bool adult}) async {
+    _check();
+    if (!adult) throw const TogetherException(TogetherError.rejected, 'adults');
+    members[id]![me.userId] = {
+      'name': name,
+      'experience': experience,
+      'hikes': hikes,
+      'phone': phone,
+      'message': message,
+      'status': 'REQUESTED',
+    };
+    return _out(id, me.userId);
+  }
+
+  @override
+  Future<GroupTrip> decide(String base, CrowdIdentity me, String id,
+      String userId, bool approve) async {
+    _check();
+    if (trips[id]!['owner'] != me.userId) {
+      throw const TogetherException(TogetherError.rejected, 'organiser only');
+    }
+    members[id]![userId]!['status'] = approve ? 'APPROVED' : 'REJECTED';
+    return _out(id, me.userId);
+  }
+
+  @override
+  Future<GroupTrip> leave(String base, CrowdIdentity me, String id) async {
+    _check();
+    members[id]![me.userId]!['status'] = 'LEFT';
+    return _out(id, me.userId);
+  }
+
+  @override
+  Future<GroupTrip> cancel(String base, CrowdIdentity me, String id) async {
+    _check();
+    trips[id]!['status'] = 'CANCELLED';
+    return _out(id, me.userId);
+  }
+
+  @override
+  Future<GroupTrip> checkIn(
+      String base, CrowdIdentity me, String id, bool back) async {
+    _check();
+    members[id]![me.userId]![back ? 'back_at' : 'started_at'] =
+        DateTime.now().toUtc().toIso8601String();
+    return _out(id, me.userId);
+  }
+
+  @override
+  Future<List<TripChatMessage>> messages(
+      String base, CrowdIdentity me, String id) async {
+    _check();
+    return [
+      for (final m in chat[id] ?? const <Map<String, dynamic>>[])
+        TripChatMessage.fromJson({...m, 'mine': m['user'] == me.userId}),
+    ];
+  }
+
+  @override
+  Future<List<TripChatMessage>> say(
+      String base, CrowdIdentity me, String id, String text) async {
+    _check();
+    (chat[id] ??= []).add({
+      'user': me.userId,
+      'name': members[id]![me.userId]!['name'],
+      'text': text,
+      'created_at': DateTime.now().toUtc().toIso8601String(),
+    });
+    return messages(base, me, id);
+  }
+
+  @override
+  Future<void> report(
+      String base, CrowdIdentity me, String id, String reason) async {
+    _check();
+    reports.add(reason);
+  }
+}
+
 class FakeCrowdRepository implements CrowdRepository {
   FakeCrowdRepository(this.me);
   final CrowdIdentity me;
@@ -580,6 +757,8 @@ class Fakes {
   final motion = StreamController<MotionSample>.broadcast();
   final fallStore = FakeSafeFallStore();
   final assistant = FakeAssistantApi();
+  final MemoryTogetherCache togetherCache = MemoryTogetherCache();
+  late FakeTogetherServer together = FakeTogetherServer();
 
   List<Override> get overrides => [
         authRepositoryProvider.overrideWithValue(auth),
@@ -604,6 +783,8 @@ class Fakes {
         motionSamplesProvider.overrideWithValue(motion.stream),
         safeFallStoreProvider.overrideWithValue(fallStore),
         assistantApiProvider.overrideWithValue(assistant),
+        togetherApiProvider.overrideWithValue(together),
+        togetherCacheProvider.overrideWithValue(togetherCache),
         mapsEnabledProvider.overrideWithValue(false),
         routePhotosEnabledProvider.overrideWithValue(false),
       ];

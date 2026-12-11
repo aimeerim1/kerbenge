@@ -46,6 +46,24 @@ Rules (decided by the server, never taken from the app):
 
 Community confirmation is not an official statement that a route is safe.
 
+## Бирге (going together)
+
+| Method | Path | |
+|---|---|---|
+| POST | /api/trips | create a group (the organiser is its first member) |
+| GET | /api/trips | upcoming open groups and my groups (`route_id`) |
+| GET | /api/trips/{id} | one group with members |
+| POST | /api/trips/{id}/join | ask to join (`adult: true` required) |
+| POST | /api/trips/{id}/members/{user}/approve, /reject | organiser only; no more than `max_people` |
+| POST | /api/trips/{id}/leave, /cancel | leave (member) or cancel (organiser) |
+| POST | /api/trips/{id}/checkin | `{"kind": "start" \| "back"}`, members only |
+| GET/POST | /api/trips/{id}/messages | group chat, approved members only |
+| POST | /api/trips/{id}/report | complaint; 3 complaints hide a group from others |
+
+Phone numbers are shown only to approved members of the same group. The
+server does not send SMS or alert anyone: the app shows members who have not
+checked back two hours after the turn-back time, and the others decide.
+
 ## SafeToo Assistant
 
 `POST /api/assistant` answers questions in the app's chat. The AI key stays on

@@ -365,6 +365,7 @@ class RiskEngine {
         if (x.route.permitRequired) const Note('rec.permit'),
         if (x.route.coverage != Coverage.good) const Note('rec.map'),
         if (!x.profile.hasEmergencyContact) const Note('rec.contact'),
+        if (x.profile.groupSize <= 1) const Note('rec.together'),
         if (x.hazards.any((h) => !h.report.isDemo && h.report.active))
           const Note('rec.crowd'),
         const Note('rec.tell'),
