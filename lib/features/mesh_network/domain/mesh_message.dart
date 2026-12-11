@@ -1,37 +1,157 @@
 import 'dart:convert';
+import 'dart:math';
 
-import '../../emergency/data/sos_repository.dart';
+/// SafeMesh messages and their wire format: one small JSON object per packet.
 
-/// Wire format of SafeMesh: one small JSON object per message.
-
-/// A message is passed on at most this many times.
+/// A message is passed on at most this many times (A -> B -> C -> D).
 const int maxHops = 3;
 
-const Set<String> sosTypes = {'injury', 'lost', 'weather', 'illness', 'other'};
+/// Messages older than this are no longer sent or passed on.
+const Duration messageLifetime = Duration(hours: 24);
 
-String encodeSos(SosMessage m) => jsonEncode({
-      'kind': 'sos',
+const int maxTextLength = 500;
+
+enum MeshType { text, sos, location }
+
+/// Kept only in the local database, never sent. None of these means that
+/// rescuers know: there is no link to them.
+enum DeliveryStatus {
+  /// Waiting for a connected phone.
+  queued,
+
+  /// Handed to Nearby Connections, no confirmation yet.
+  sending,
+
+  /// The other phone confirmed it with an ACK.
+  peerReceived,
+
+  /// Sending failed; it is tried again on the next connection.
+  failed,
+
+  /// A message from another phone.
+  received,
+}
+
+String wireType(MeshType t) => t.name.toUpperCase();
+
+String statusName(DeliveryStatus s) => switch (s) {
+      DeliveryStatus.queued => 'QUEUED',
+      DeliveryStatus.sending => 'SENDING',
+      DeliveryStatus.peerReceived => 'PEER_RECEIVED',
+      DeliveryStatus.failed => 'FAILED',
+      DeliveryStatus.received => 'RECEIVED',
+    };
+
+DeliveryStatus statusOf(String s) => DeliveryStatus.values
+    .firstWhere((v) => statusName(v) == s, orElse: () => DeliveryStatus.failed);
+
+final _random = Random.secure();
+
+/// A random (version 4) UUID.
+String uuidV4() {
+  final b = List<int>.generate(16, (_) => _random.nextInt(256));
+  b[6] = (b[6] & 0x0f) | 0x40;
+  b[8] = (b[8] & 0x3f) | 0x80;
+  final h = b.map((x) => x.toRadixString(16).padLeft(2, '0')).join();
+  return '${h.substring(0, 8)}-${h.substring(8, 12)}-${h.substring(12, 16)}-'
+      '${h.substring(16, 20)}-${h.substring(20)}';
+}
+
+final _uuid = RegExp(
+    r'^[0-9a-f]{8}-[0-9a-f]{4}-4[0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$');
+
+bool isUuid(String s) => _uuid.hasMatch(s);
+
+class MeshMessage {
+  const MeshMessage({
+    required this.id,
+    required this.senderId,
+    required this.senderName,
+    required this.type,
+    required this.text,
+    required this.time,
+    required this.expires,
+    required this.status,
+    required this.incoming,
+    this.lat,
+    this.lng,
+    this.accuracyM,
+    this.locationTime,
+    this.isTest = false,
+    this.hops = 0,
+  });
+
+  final String id;
+  final String senderId;
+  final String senderName;
+  final MeshType type;
+  final String text;
+  final DateTime time;
+  final DateTime expires;
+  final DeliveryStatus status;
+  final bool incoming;
+  final double? lat;
+  final double? lng;
+  final double? accuracyM;
+  final DateTime? locationTime;
+  final bool isTest;
+
+  /// How many times it has been passed between phones.
+  final int hops;
+
+  bool get hasLocation => lat != null && lng != null;
+  bool expiredAt(DateTime now) => now.isAfter(expires);
+
+  String? get coordinates => hasLocation
+      ? '${lat!.toStringAsFixed(5)}, ${lng!.toStringAsFixed(5)}'
+      : null;
+
+  MeshMessage withStatus(DeliveryStatus s) => MeshMessage(
+        id: id,
+        senderId: senderId,
+        senderName: senderName,
+        type: type,
+        text: text,
+        time: time,
+        expires: expires,
+        status: s,
+        incoming: incoming,
+        lat: lat,
+        lng: lng,
+        accuracyM: accuracyM,
+        locationTime: locationTime,
+        isTest: isTest,
+        hops: hops,
+      );
+}
+
+/// The message as it travels: one more hop than it has had.
+String encodeMessage(MeshMessage m) => jsonEncode({
       'message_id': m.id,
       'sender_id': m.senderId,
+      'sender_name': m.senderName,
+      'message_type': wireType(m.type),
+      'message_text': m.text,
       'latitude': m.lat,
       'longitude': m.lng,
+      'location_accuracy': m.accuracyM,
+      'location_timestamp': m.locationTime?.millisecondsSinceEpoch,
       'timestamp': m.time.millisecondsSinceEpoch,
-      'message_type': m.type,
-      'message_text': m.text,
+      'is_test_message': m.isTest,
       'hop_count': m.hops + 1,
       'expiration_time': m.expires.millisecondsSinceEpoch,
     });
 
 String encodeAck(String messageId) =>
-    jsonEncode({'kind': 'ack', 'message_id': messageId});
+    jsonEncode({'message_type': 'ACK', 'message_id': messageId});
 
 sealed class MeshPacket {
   const MeshPacket();
 }
 
-class SosPacket extends MeshPacket {
-  const SosPacket(this.message);
-  final SosMessage message;
+class MessagePacket extends MeshPacket {
+  const MessagePacket(this.message);
+  final MeshMessage message;
 }
 
 class AckPacket extends MeshPacket {
@@ -39,42 +159,53 @@ class AckPacket extends MeshPacket {
   final String messageId;
 }
 
-/// Null for anything malformed or expired: the sender is not trusted.
+/// Null for anything malformed or expired: the other phone is not trusted.
 MeshPacket? decodePacket(String raw, DateTime now) {
   try {
     final j = jsonDecode(raw) as Map<String, dynamic>;
     final id = j['message_id'] as String;
-    if (!RegExp(r'^[0-9a-f]{32}$').hasMatch(id)) return null;
-    if (j['kind'] == 'ack') return AckPacket(id);
-    if (j['kind'] != 'sos') return null;
+    if (!isUuid(id)) return null;
+    final kind = j['message_type'] as String;
+    if (kind == 'ACK') return AckPacket(id);
+    final type = MeshType.values.where((t) => wireType(t) == kind);
+    if (type.isEmpty) return null;
 
-    final lat = (j['latitude'] as num?)?.toDouble();
-    final lng = (j['longitude'] as num?)?.toDouble();
+    double? number(String key) => (j[key] as num?)?.toDouble();
+    DateTime? date(String key) {
+      final v = j[key] as num?;
+      return v == null ? null : DateTime.fromMillisecondsSinceEpoch(v.toInt());
+    }
+
+    final lat = number('latitude');
+    final lng = number('longitude');
     if (lat != null && (lat < -90 || lat > 90)) return null;
     if (lng != null && (lng < -180 || lng > 180)) return null;
-    final hops = j['hop_count'] as int;
+    final hops = (j['hop_count'] as num).toInt();
     if (hops < 1 || hops > maxHops) return null;
 
-    final time =
-        DateTime.fromMillisecondsSinceEpoch(j['timestamp'] as int);
-    final expires =
-        DateTime.fromMillisecondsSinceEpoch(j['expiration_time'] as int);
-    if (now.isAfter(expires) ||
-        expires.difference(time) > const Duration(hours: 48)) {
+    final time = date('timestamp')!;
+    final expires = date('expiration_time')!;
+    if (now.isAfter(expires) || expires.difference(time) > messageLifetime * 2) {
       return null;
     }
-    final type = j['message_type'] as String;
-    final text = j['message_text'] as String;
-    return SosPacket(SosMessage(
+    String cut(String s, int n) => s.length > n ? s.substring(0, n) : s;
+    final sender = j['sender_id'] as String;
+    if (sender.isEmpty || sender.length > 64) return null;
+    return MessagePacket(MeshMessage(
       id: id,
-      senderId: j['sender_id'] as String,
-      type: sosTypes.contains(type) ? type : 'other',
+      senderId: sender,
+      senderName: cut(j['sender_name'] as String? ?? '', 40),
+      type: type.first,
+      text: cut(j['message_text'] as String? ?? '', maxTextLength),
       time: time,
       expires: expires,
-      status: statusIncoming,
-      text: text.length > 200 ? text.substring(0, 200) : text,
+      status: DeliveryStatus.received,
+      incoming: true,
       lat: lat,
       lng: lng,
+      accuracyM: number('location_accuracy'),
+      locationTime: date('location_timestamp'),
+      isTest: j['is_test_message'] as bool? ?? false,
       hops: hops,
     ));
   } catch (_) {

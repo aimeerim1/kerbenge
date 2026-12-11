@@ -2,4 +2,6 @@
 dependencies {
     // SafeMesh: phone-to-phone messages without internet.
     implementation("com.google.android.gms:play-services-nearby:19.3.0")
+    // Checks that Google Play services are present.
+    implementation("com.google.android.gms:play-services-base:18.5.0")
 }

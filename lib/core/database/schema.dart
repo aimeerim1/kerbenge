@@ -6,9 +6,32 @@
 /// The other tables are created now so that Phase 2-3 need no migration.
 library;
 
-const int schemaVersion = 2;
+const int schemaVersion = 3;
 
 /// Changes since version 1.
+/// SafeMesh messages. The delivery status is kept here, never sent.
+const List<String> schemaV3 = [
+  '''
+CREATE TABLE mesh_messages (
+  message_id TEXT PRIMARY KEY,
+  sender_id TEXT NOT NULL,
+  sender_name TEXT NOT NULL,
+  message_type TEXT NOT NULL,
+  message_text TEXT NOT NULL,
+  latitude REAL,
+  longitude REAL,
+  location_accuracy REAL,
+  location_timestamp INTEGER,
+  timestamp INTEGER NOT NULL,
+  is_test_message INTEGER NOT NULL,
+  hop_count INTEGER NOT NULL,
+  expiration_time INTEGER NOT NULL,
+  incoming INTEGER NOT NULL,
+  delivery_status TEXT NOT NULL
+)''',
+  'CREATE INDEX mesh_messages_time ON mesh_messages(timestamp)',
+];
+
 const List<String> schemaV2 = [
   'ALTER TABLE bookings ADD COLUMN trip_date INTEGER',
 ];

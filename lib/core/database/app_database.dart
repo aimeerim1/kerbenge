@@ -23,9 +23,14 @@ class AppDatabase {
               await db.execute(statement);
             }
           }
+          if (from < 3) {
+            for (final statement in schemaV3) {
+              await db.execute(statement);
+            }
+          }
         },
         onCreate: (db, _) async {
-          for (final statement in [...schemaV1, ...schemaV2]) {
+          for (final statement in [...schemaV1, ...schemaV2, ...schemaV3]) {
             await db.execute(statement);
           }
         },

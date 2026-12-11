@@ -1,49 +1,93 @@
 import 'dart:async';
 
 import 'package:flutter/foundation.dart';
+import 'package:flutter/services.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 
+import '../../../core/location/location_service.dart';
 import '../../../core/native/native_bridge.dart';
-import '../../emergency/data/sos_repository.dart';
 import '../../profile/data/profile_repository.dart';
+import '../data/mesh_repository.dart';
 import '../domain/mesh_message.dart';
 
-enum MeshStatus { off, starting, on, noPermission, failed }
+/// Localization keys: `mesh.mode.<name>`.
+enum MeshMode { off, starting, on, noPermission, bluetoothOff, noPlayServices, failed }
+
+/// Localization keys: `mesh.peer.<name>`.
+enum PeerState { found, connecting, confirming, connected }
+
+class MeshPeer {
+  const MeshPeer(this.id, this.name, this.state);
+  final String id;
+  final String name;
+  final PeerState state;
+
+  MeshPeer to(PeerState s, [String? newName]) =>
+      MeshPeer(id, newName ?? name, s);
+}
+
+/// A connection both users must accept after comparing [code].
+class ConnectionRequest {
+  const ConnectionRequest(this.peerId, this.name, this.code, this.incoming);
+  final String peerId;
+  final String name;
+  final String code;
+  final bool incoming;
+}
 
 class MeshState {
   const MeshState({
-    this.status = MeshStatus.off,
+    this.mode = MeshMode.off,
+    this.bluetooth,
     this.peers = const {},
-    this.lastReceived,
+    this.request,
+    this.alert,
+    this.error,
   });
 
-  final MeshStatus status;
+  final MeshMode mode;
+  final bool? bluetooth;
+  final Map<String, MeshPeer> peers;
+  final ConnectionRequest? request;
 
-  /// Connected phones: endpoint id to the owner's name.
-  final Map<String, String> peers;
+  /// The newest SOS from another phone.
+  final MeshMessage? alert;
 
-  /// The newest message from another tourist.
-  final SosMessage? lastReceived;
+  /// Localization key of the last problem, if any.
+  final String? error;
+
+  bool get active => mode == MeshMode.on || mode == MeshMode.starting;
+
+  List<MeshPeer> get connected =>
+      [for (final p in peers.values) if (p.state == PeerState.connected) p];
 
   MeshState copyWith({
-    MeshStatus? status,
-    Map<String, String>? peers,
-    SosMessage? lastReceived,
+    MeshMode? mode,
+    bool? bluetooth,
+    Map<String, MeshPeer>? peers,
+    ConnectionRequest? request,
+    bool clearRequest = false,
+    MeshMessage? alert,
+    String? error,
+    bool clearError = false,
   }) =>
       MeshState(
-        status: status ?? this.status,
+        mode: mode ?? this.mode,
+        bluetooth: bluetooth ?? this.bluetooth,
         peers: peers ?? this.peers,
-        lastReceived: lastReceived ?? this.lastReceived,
+        request: clearRequest ? null : (request ?? this.request),
+        alert: alert ?? this.alert,
+        error: clearError ? null : (error ?? this.error),
       );
 }
 
-/// SafeMesh: SOS messages between phones without internet. A message is kept
-/// and sent again whenever a new phone connects.
+/// SafeMesh: text, location and SOS between phones without internet.
+/// Messages wait in SQLite and are sent again whenever a phone connects.
 class MeshController extends Notifier<MeshState> {
   StreamSubscription<MeshEvent>? _events;
 
   NativeBridge get _native => ref.read(nativeBridgeProvider);
-  SosRepository get _sos => ref.read(sosRepositoryProvider);
+  MeshRepository get _repo => ref.read(meshRepositoryProvider);
 
   @override
   MeshState build() {
@@ -51,32 +95,51 @@ class MeshController extends Notifier<MeshState> {
     return const MeshState();
   }
 
+  void _refresh() => ref.invalidate(meshMessagesProvider);
+
+  Map<String, MeshPeer> _with(MeshPeer p) => {...state.peers, p.id: p};
+
+  /// Re-reads Bluetooth and Play services, for the dashboard.
+  Future<MeshDeviceStatus> checkDevice() async {
+    final s = await _native.meshStatus();
+    state = state.copyWith(bluetooth: s.bluetooth);
+    return s;
+  }
+
   Future<void> start() async {
-    if (state.status == MeshStatus.starting || state.status == MeshStatus.on) {
-      return;
-    }
-    state = const MeshState(status: MeshStatus.starting);
+    if (state.active) return;
+    state = const MeshState(mode: MeshMode.starting);
     try {
-      if (!await _native.meshPermissions()) {
-        state = const MeshState(status: MeshStatus.noPermission);
+      final device = await checkDevice();
+      if (!device.playServices) {
+        state = state.copyWith(mode: MeshMode.noPlayServices);
         return;
       }
-      final id = await _sos.senderId();
-      final name =
-          ref.read(profileProvider).valueOrNull?.name.trim() ?? '';
+      if (device.bluetooth == false) {
+        state = state.copyWith(mode: MeshMode.bluetoothOff);
+        return;
+      }
+      if (!await _native.meshPermissions()) {
+        state = state.copyWith(mode: MeshMode.noPermission);
+        return;
+      }
       await _events?.cancel();
       _events = _native.meshEvents.listen(_onEvent,
           onError: (Object e) => debugPrint('Mesh events: $e'));
-      // The id comes first: it decides which phone asks for the connection.
-      final shown = name.length > 24 ? name.substring(0, 24) : name;
-      await _native.meshStart('${id.substring(0, 8)}|$shown');
-      state = state.copyWith(status: MeshStatus.on);
+      await _native.meshStart(await _myName());
+      state = state.copyWith(mode: MeshMode.on);
     } catch (e) {
       debugPrint('Mesh did not start: $e');
       await _events?.cancel();
       _events = null;
-      state = const MeshState(status: MeshStatus.failed);
+      state = state.copyWith(mode: MeshMode.failed);
     }
+  }
+
+  Future<String> _myName() async {
+    final name = ref.read(profileProvider).valueOrNull?.name.trim() ?? '';
+    final shown = name.isEmpty ? 'SafeToo' : name;
+    return shown.length > 30 ? shown.substring(0, 30) : shown;
   }
 
   Future<void> stop() async {
@@ -87,26 +150,175 @@ class MeshController extends Notifier<MeshState> {
     } catch (e) {
       debugPrint('Mesh did not stop: $e');
     }
-    state = const MeshState();
+    await _requeue();
+    state = MeshState(bluetooth: state.bluetooth);
   }
 
-  /// Sends a new message to every connected phone.
-  Future<void> broadcast(SosMessage m) async {
-    for (final id in state.peers.keys.toList()) {
-      await _send(id, m);
+  Future<void> connect(String peerId) async {
+    final peer = state.peers[peerId];
+    if (peer == null) return;
+    state = state.copyWith(
+        peers: _with(peer.to(PeerState.connecting)), clearError: true);
+    if (!await _native.meshConnect(peerId)) {
+      final now = state.peers[peerId];
+      if (now != null && now.state == PeerState.connecting) {
+        state = state.copyWith(
+            peers: _with(now.to(PeerState.found)), error: 'mesh.err_connect');
+      }
+    }
+  }
+
+  Future<void> accept() async {
+    final r = state.request;
+    if (r == null) return;
+    state = state.copyWith(clearRequest: true);
+    if (!await _native.meshAccept(r.peerId)) {
+      state = state.copyWith(error: 'mesh.err_connect');
+    }
+  }
+
+  Future<void> reject() async {
+    final r = state.request;
+    if (r == null) return;
+    state = state.copyWith(clearRequest: true);
+    await _native.meshReject(r.peerId);
+  }
+
+  Future<void> disconnect(String peerId) => _native.meshDisconnect(peerId);
+
+  Future<void> sendText(String text) async {
+    final t = text.trim();
+    if (t.isEmpty) return;
+    await _send(MeshType.text,
+        t.length > maxTextLength ? t.substring(0, maxTextLength) : t);
+  }
+
+  /// Null when GPS gives no position; the message is then sent without it.
+  Future<LocationFix?> _position() async {
+    try {
+      return await ref
+          .read(locationServiceProvider)
+          .current()
+          .timeout(const Duration(seconds: 20));
+    } catch (e) {
+      debugPrint('No position for the message: $e');
+      return null;
+    }
+  }
+
+  /// Returns false when there is no position to send.
+  Future<bool> sendLocation() async {
+    final fix = await _position();
+    if (fix == null) return false;
+    await _send(MeshType.location, '', fix: fix);
+    return true;
+  }
+
+  /// SOS in test mode. Sent without coordinates if GPS has none.
+  Future<MeshMessage> sendSos(String description) async =>
+      _send(MeshType.sos, description.trim(),
+          fix: await _position(), test: true);
+
+  Future<MeshMessage> _send(MeshType type, String text,
+      {LocationFix? fix, bool test = false}) async {
+    final now = DateTime.now();
+    final m = MeshMessage(
+      id: uuidV4(),
+      senderId: await _repo.senderId(),
+      senderName: await _myName(),
+      type: type,
+      text: text,
+      time: now,
+      expires: now.add(messageLifetime),
+      status: DeliveryStatus.queued,
+      incoming: false,
+      lat: fix?.lat,
+      lng: fix?.lng,
+      accuracyM: fix?.accuracyM,
+      locationTime: fix?.time,
+      isTest: test,
+    );
+    await _repo.insert(m);
+    _refresh();
+    await _deliver(m, state.connected.map((p) => p.id).toList());
+    return m;
+  }
+
+  /// Sends to [peers]. Our own messages get a status; passed-on ones do not.
+  Future<void> _deliver(MeshMessage m, List<String> peers) async {
+    if (peers.isEmpty) return;
+    if (!m.incoming) await _repo.setStatus(m.id, DeliveryStatus.sending);
+    var sent = false;
+    for (final id in peers) {
+      if (await _native.meshSend(id, encodeMessage(m))) sent = true;
+    }
+    if (!m.incoming && !sent) {
+      await _repo.setStatus(m.id, DeliveryStatus.failed);
+    }
+    _refresh();
+  }
+
+  /// Unconfirmed messages go back to the queue when a link is lost.
+  Future<void> _requeue() async {
+    for (final m in await _repo.all()) {
+      if (!m.incoming && m.status == DeliveryStatus.sending) {
+        await _repo.setStatus(m.id, DeliveryStatus.queued,
+            from: DeliveryStatus.sending);
+      }
+    }
+    _refresh();
+  }
+
+  /// Everything a newly connected phone should get.
+  Future<void> _sendWaiting(String peer) async {
+    final now = DateTime.now();
+    for (final m in await _repo.all()) {
+      if (m.expiredAt(now)) continue;
+      final mine = !m.incoming && m.status != DeliveryStatus.peerReceived;
+      final relay = m.incoming && m.type == MeshType.sos && m.hops < maxHops;
+      if (mine || relay) await _deliver(m, [peer]);
     }
   }
 
   Future<void> _onEvent(MeshEvent e) async {
     try {
+      final peer = state.peers[e.id];
       switch (e.event) {
+        case 'found':
+          if (peer == null || peer.state == PeerState.found) {
+            state = state.copyWith(
+                peers: _with(MeshPeer(e.id, e.text, PeerState.found)));
+          }
+        case 'lost':
+          if (peer != null && peer.state == PeerState.found) {
+            state = state.copyWith(peers: {...state.peers}..remove(e.id));
+          }
+        case 'request':
+          state = state.copyWith(
+            peers: _with(MeshPeer(e.id, e.text, PeerState.confirming)),
+            request: ConnectionRequest(e.id, e.text, e.code, e.incoming),
+          );
         case 'connected':
-          final bar = e.text.indexOf('|');
-          final name = bar < 0 ? e.text : e.text.substring(bar + 1);
-          state = state.copyWith(peers: {...state.peers, e.id: name});
+          final name = e.text.isEmpty ? (peer?.name ?? '') : e.text;
+          state = state.copyWith(
+            peers: _with(MeshPeer(e.id, name, PeerState.connected)),
+            clearRequest: state.request?.peerId == e.id,
+            clearError: true,
+          );
           await _sendWaiting(e.id);
+        case 'rejected':
+          state = state.copyWith(
+            peers: _with(MeshPeer(e.id, peer?.name ?? e.text, PeerState.found)),
+            clearRequest: state.request?.peerId == e.id,
+            error: 'mesh.err_rejected',
+          );
         case 'disconnected':
-          state = state.copyWith(peers: {...state.peers}..remove(e.id));
+          if (peer != null) {
+            state = state.copyWith(
+                peers: _with(peer.to(PeerState.found)),
+                clearRequest: state.request?.peerId == e.id);
+          }
+          await _requeue();
         case 'message':
           await _onMessage(e.id, e.text);
       }
@@ -115,44 +327,35 @@ class MeshController extends Notifier<MeshState> {
     }
   }
 
-  Future<void> _sendWaiting(String peer) async {
-    final now = DateTime.now();
-    for (final m in await _sos.loadAll()) {
-      if (m.expires.isBefore(now)) continue;
-      if (m.incoming ? m.hops < maxHops : m.status != statusConfirmed) {
-        await _send(peer, m);
-      }
-    }
-  }
-
-  Future<void> _send(String peer, SosMessage m) async {
-    final ok = await _native.meshSend(peer, encodeSos(m));
-    if (!ok || m.incoming) return;
-    // The confirmation may have arrived first: it must not be overwritten.
-    await _sos.setStatus(m.id, statusSent, from: statusCreated);
-    ref.invalidate(sosMessagesProvider);
-  }
-
   Future<void> _onMessage(String peer, String raw) async {
     final packet = decodePacket(raw, DateTime.now());
     switch (packet) {
       case null:
         debugPrint('Mesh: an unreadable message was ignored');
       case AckPacket(:final messageId):
-        final mine = (await _sos.loadAll())
-            .any((m) => m.id == messageId && !m.incoming);
-        if (mine) await _sos.setStatus(messageId, statusConfirmed);
-        ref.invalidate(sosMessagesProvider);
-      case SosPacket(message: final m):
-        if (m.senderId == await _sos.senderId()) return; // Our own, returned.
-        final isNew = await _sos.saveReceived(m);
+        await _repo.setStatus(messageId, DeliveryStatus.peerReceived);
+        _refresh();
+      case MessagePacket(message: final m):
+        if (m.senderId == await _repo.senderId()) {
+          // Our own message, passed back by a third phone: it got there.
+          await _native.meshSend(peer, encodeAck(m.id));
+          return;
+        }
+        final isNew = await _repo.insert(m);
+        // Confirm every copy, so that the sender stops waiting.
         await _native.meshSend(peer, encodeAck(m.id));
         if (!isNew) return;
-        ref.invalidate(sosMessagesProvider);
-        state = state.copyWith(lastReceived: m);
-        if (m.hops < maxHops) {
-          for (final other in state.peers.keys.toList()) {
-            if (other != peer) await _send(other, m);
+        _refresh();
+        if (m.type == MeshType.sos) {
+          state = state.copyWith(alert: m);
+          unawaited(_native.alarm());
+          unawaited(HapticFeedback.heavyImpact());
+          if (m.hops < maxHops) {
+            final others = [
+              for (final p in state.connected)
+                if (p.id != peer) p.id,
+            ];
+            await _deliver(m, others);
           }
         }
     }

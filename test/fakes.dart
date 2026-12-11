@@ -9,9 +9,10 @@ import 'package:safetoo/core/native/native_bridge.dart';
 import 'package:safetoo/core/network/connectivity_service.dart';
 import 'package:safetoo/features/authentication/data/auth.dart';
 import 'package:safetoo/features/community/data/hazard_reports.dart';
-import 'package:safetoo/features/emergency/data/sos_repository.dart';
 import 'package:safetoo/features/equipment/data/equipment_repository.dart';
 import 'package:safetoo/features/maps/data/offline_map_service.dart';
+import 'package:safetoo/features/mesh_network/data/mesh_repository.dart';
+import 'package:safetoo/features/mesh_network/domain/mesh_message.dart';
 import 'package:safetoo/features/maps/presentation/route_map.dart';
 import 'package:safetoo/features/marketplace/data/booking_repository.dart';
 import 'package:safetoo/features/marketplace/data/service_repository.dart';
@@ -143,57 +144,35 @@ class FakePackageRepository implements PackageRepository {
       saved = ids;
 }
 
-class FakeSosRepository implements SosRepository {
-  FakeSosRepository([this.sender = 'aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa']);
+class FakeMeshRepository implements MeshRepository {
+  FakeMeshRepository(this.sender);
   final String sender;
-  final List<SosMessage> messages = [];
-
-  SosMessage _with(SosMessage m, String status) => SosMessage(
-      id: m.id,
-      senderId: m.senderId,
-      type: m.type,
-      time: m.time,
-      status: status,
-      expires: m.expires,
-      text: m.text,
-      lat: m.lat,
-      lng: m.lng,
-      hops: m.hops);
+  final List<MeshMessage> messages = [];
 
   @override
   Future<String> senderId() async => sender;
 
   @override
-  Future<SosMessage> createTest(
-      String type, LocationFix? fix, String text) async {
-    final now = DateTime.now();
-    final m = SosMessage(
-        id: (messages.length + 1).toRadixString(16).padLeft(32, sender[0]),
-        senderId: sender,
-        type: type,
-        time: now,
-        status: statusCreated,
-        expires: now.add(const Duration(hours: 24)),
-        text: text);
-    messages.add(m);
-    return m;
-  }
-
-  @override
-  Future<bool> saveReceived(SosMessage m) async {
+  Future<bool> insert(MeshMessage m) async {
     if (messages.any((x) => x.id == m.id)) return false;
     messages.add(m);
     return true;
   }
 
   @override
-  Future<void> setStatus(String id, String status, {String? from}) async {
-    final i = messages.indexWhere((m) => m.id == id);
-    if (i >= 0 && (from == null || messages[i].status == from)) messages[i] = _with(messages[i], status);
+  Future<void> setStatus(String id, DeliveryStatus status,
+      {DeliveryStatus? from}) async {
+    final i = messages.indexWhere((m) => m.id == id && !m.incoming);
+    if (i >= 0 && (from == null || messages[i].status == from)) {
+      messages[i] = messages[i].withStatus(status);
+    }
   }
 
   @override
-  Future<List<SosMessage>> loadAll() async => [...messages];
+  Future<List<MeshMessage>> all() async =>
+      [...messages]..sort((a, b) => a.time.compareTo(b.time));
+
+  MeshMessage byText(String text) => messages.firstWhere((m) => m.text == text);
 }
 
 class FakeAuthRepository implements AuthRepository {
@@ -220,11 +199,19 @@ class FakeAuthRepository implements AuthRepository {
   Future<void> deleteAccount() async => session = null;
 }
 
-/// Connects to another fake, like two phones next to each other.
+/// Behaves like Nearby Connections between two phones next to each other:
+/// found, a request with the same code on both, connected only when both
+/// accept, messages only while connected.
 class FakeNativeBridge implements NativeBridge {
   final events = StreamController<MeshEvent>.broadcast();
   FakeNativeBridge? other;
+  String name = '';
   bool started = false;
+  bool accepted = false;
+  bool connected = false;
+  bool? bluetooth = true;
+  bool playServices = true;
+  int alarms = 0;
 
   @override
   Future<int?> battery() async => 71;
@@ -236,15 +223,26 @@ class FakeNativeBridge implements NativeBridge {
   Future<bool> sms(String number, String body) async => true;
 
   @override
+  Future<void> alarm() async => alarms++;
+
+  @override
+  Future<MeshDeviceStatus> meshStatus() async =>
+      MeshDeviceStatus(bluetooth: bluetooth, playServices: playServices);
+
+  @override
+  Future<bool> openBluetoothSettings() async => true;
+
+  @override
   Future<bool> meshPermissions() async => true;
 
   @override
-  Future<void> meshStart(String name) async {
+  Future<void> meshStart(String n) async {
+    name = n;
     started = true;
     final peer = other;
     if (peer != null && peer.started) {
-      events.add(const MeshEvent('connected', 'peer', 'b|Two'));
-      peer.events.add(const MeshEvent('connected', 'peer', 'a|One'));
+      events.add(MeshEvent('found', 'peer', text: peer.name));
+      peer.events.add(MeshEvent('found', 'peer', text: name));
     }
   }
 
@@ -252,10 +250,54 @@ class FakeNativeBridge implements NativeBridge {
   Future<void> meshStop() async => started = false;
 
   @override
-  Future<bool> meshSend(String id, String text) async {
+  Future<bool> meshConnect(String id) async {
     final peer = other;
     if (peer == null || !peer.started) return false;
-    peer.events.add(MeshEvent('message', 'peer', text));
+    events.add(MeshEvent('request', 'peer', text: peer.name, code: '4821'));
+    peer.events.add(MeshEvent('request', 'peer',
+        text: name, code: '4821', incoming: true));
+    return true;
+  }
+
+  @override
+  Future<bool> meshAccept(String id) async {
+    final peer = other;
+    if (peer == null) return false;
+    accepted = true;
+    if (peer.accepted) {
+      connected = peer.connected = true;
+      accepted = peer.accepted = false;
+      events.add(MeshEvent('connected', 'peer', text: peer.name));
+      peer.events.add(MeshEvent('connected', 'peer', text: name));
+    }
+    return true;
+  }
+
+  @override
+  Future<bool> meshReject(String id) async {
+    final peer = other;
+    accepted = false;
+    events.add(const MeshEvent('rejected', 'peer'));
+    peer?.events.add(const MeshEvent('rejected', 'peer'));
+    return true;
+  }
+
+  @override
+  Future<void> meshDisconnect(String id) async {
+    final peer = other;
+    connected = false;
+    events.add(const MeshEvent('disconnected', 'peer'));
+    if (peer != null) {
+      peer.connected = false;
+      peer.events.add(const MeshEvent('disconnected', 'peer'));
+    }
+  }
+
+  @override
+  Future<bool> meshSend(String id, String text) async {
+    final peer = other;
+    if (!connected || peer == null) return false;
+    peer.events.add(MeshEvent('message', 'peer', text: text));
     return true;
   }
 
@@ -318,13 +360,13 @@ class FakeOfflineMaps implements OfflineMapService {
 }
 
 class Fakes {
-  Fakes([String sender = 'aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa'])
-      : sos = FakeSosRepository(sender);
+  Fakes([String sender = '0a0a0a0a-0a0a-4a0a-8a0a-0a0a0a0a0a0a'])
+      : mesh = FakeMeshRepository(sender);
 
   final profile = FakeProfileRepository();
   final equipment = FakeEquipmentRepository();
   final packages = FakePackageRepository();
-  final FakeSosRepository sos;
+  final FakeMeshRepository mesh;
   final auth = FakeAuthRepository();
   final native = FakeNativeBridge();
   final bookings = FakeBookingRepository();
@@ -338,7 +380,7 @@ class Fakes {
         profileRepositoryProvider.overrideWithValue(profile),
         equipmentRepositoryProvider.overrideWithValue(equipment),
         packageRepositoryProvider.overrideWithValue(packages),
-        sosRepositoryProvider.overrideWithValue(sos),
+        meshRepositoryProvider.overrideWithValue(mesh),
         routeRepositoryProvider.overrideWithValue(FakeRouteRepository()),
         serviceRepositoryProvider.overrideWithValue(FakeServiceRepository()),
         weatherRepositoryProvider.overrideWithValue(FakeWeatherRepository()),

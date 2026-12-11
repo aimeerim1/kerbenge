@@ -4,6 +4,8 @@ import 'package:safetoo/app.dart';
 import 'package:safetoo/features/community/presentation/crowd_screen.dart';
 import 'package:safetoo/features/emergency/presentation/sos_screen.dart';
 import 'package:safetoo/features/marketplace/presentation/bookings_screen.dart';
+import 'package:safetoo/features/mesh_network/domain/mesh_message.dart';
+import 'package:safetoo/features/mesh_network/presentation/chat_screen.dart';
 import 'package:safetoo/features/mesh_network/presentation/mesh_panel.dart';
 import 'package:safetoo/features/navigation/presentation/hike_screen.dart';
 import 'package:safetoo/features/packages/presentation/package_screen.dart';
@@ -147,13 +149,45 @@ void main() {
     expect(guide(), isFalse);
   });
 
-  testWidgets('SOS saves a test message', (tester) async {
+  testWidgets('SOS asks first, then saves a test message', (tester) async {
     final fakes = Fakes();
     await pumpApp(tester, fakes, const MaterialApp(home: SosScreen()));
+    await tester.enterText(
+        find.byKey(const Key('sos_description')), 'Сынган бут');
     await tester.tap(find.byKey(const Key('sos_button')));
     await settle(tester);
-    expect(fakes.sos.messages, hasLength(1));
+    expect(fakes.mesh.messages, isEmpty);
+    await tester.tap(find.byKey(const Key('sos_confirm')));
+    await settle(tester);
+    expect(fakes.mesh.messages, hasLength(1));
+    final m = fakes.mesh.messages.single;
+    expect(m.isTest, isTrue);
+    expect(m.text, contains('Сынган бут'));
+    expect(m.status, DeliveryStatus.queued);
     expect(find.text('Тест сохранён на телефоне.'), findsOneWidget);
+  });
+
+  testWidgets('chat keeps a message until a phone connects', (tester) async {
+    final fakes = Fakes();
+    await pumpApp(tester, fakes, const MaterialApp(home: ChatScreen()));
+    await tester.enterText(find.byKey(const Key('chat_input')), 'Салам');
+    await tester.tap(find.byKey(const Key('send_text')));
+    await settle(tester);
+    expect(fakes.mesh.messages.single.text, 'Салам');
+    expect(find.text('Салам'), findsOneWidget);
+    expect(find.text('Ждёт соединения'), findsOneWidget);
+    expect(tester.takeException(), isNull);
+  });
+
+  testWidgets('the SafeMesh dashboard turns on and shows the status',
+      (tester) async {
+    await pumpApp(tester, Fakes(), const MaterialApp(home: MeshScreen()));
+    await tester.tap(find.byKey(const Key('mesh_switch')));
+    await settle(tester);
+    expect(find.text('SafeMesh включён'), findsOneWidget);
+    expect(find.text('Рядом пока нет телефонов с включённым SafeMesh'),
+        findsOneWidget);
+    expect(tester.takeException(), isNull);
   });
 
   testWidgets('time to turn back can be accepted', (tester) async {

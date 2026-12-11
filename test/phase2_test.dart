@@ -5,8 +5,8 @@ import 'package:flutter_test/flutter_test.dart';
 import 'package:safetoo/core/utils/geo.dart';
 import 'package:safetoo/features/authentication/data/auth.dart';
 import 'package:safetoo/features/battery/domain/safe_battery.dart';
-import 'package:safetoo/features/emergency/data/sos_repository.dart';
 import 'package:safetoo/features/mesh_network/application/mesh_controller.dart';
+import 'package:safetoo/features/mesh_network/data/mesh_repository.dart';
 import 'package:safetoo/features/mesh_network/domain/mesh_message.dart';
 import 'package:safetoo/features/navigation/domain/trip.dart';
 import 'package:safetoo/features/safe_return/domain/safe_return.dart';
@@ -207,69 +207,181 @@ void main() {
 
   group('SafeMesh', () {
     final now = DateTime.now();
-    SosMessage make({int hops = 0, DateTime? expires}) => SosMessage(
-        id: 'ab' * 16,
-        senderId: 'c' * 32,
-        type: 'injury',
-        time: now,
-        status: statusCreated,
-        expires: expires ?? now.add(const Duration(hours: 24)),
-        text: 'TEST',
-        lat: 42.1,
-        lng: 78.2,
-        hops: hops);
+    MeshMessage make({int hops = 0, DateTime? expires, MeshType? type}) =>
+        MeshMessage(
+          id: uuidV4(),
+          senderId: uuidV4(),
+          senderName: 'Айбек',
+          type: type ?? MeshType.sos,
+          text: 'TEST',
+          time: now,
+          expires: expires ?? now.add(messageLifetime),
+          status: DeliveryStatus.queued,
+          incoming: false,
+          lat: 42.1,
+          lng: 78.2,
+          accuracyM: 12,
+          locationTime: now,
+          isTest: true,
+          hops: hops,
+        );
 
-    test('a message survives the trip', () {
-      final p = decodePacket(encodeSos(make()), now) as SosPacket;
-      expect(p.message.id, 'ab' * 16);
+    test('ids are random version-4 UUIDs', () {
+      final ids = {for (var i = 0; i < 200; i++) uuidV4()};
+      expect(ids, hasLength(200));
+      expect(ids.every(isUuid), isTrue);
+    });
+
+    test('a message survives the trip with every field', () {
+      final m = make();
+      final p = decodePacket(encodeMessage(m), now) as MessagePacket;
+      expect(p.message.id, m.id);
+      expect(p.message.type, MeshType.sos);
       expect(p.message.lat, 42.1);
+      expect(p.message.accuracyM, 12);
+      expect(p.message.isTest, isTrue);
       expect(p.message.hops, 1);
       expect(p.message.incoming, isTrue);
+      expect(p.message.status, DeliveryStatus.received);
+      final ack = decodePacket(encodeAck(m.id), now) as AckPacket;
+      expect(ack.messageId, m.id);
     });
 
     test('bad, expired and endless messages are dropped', () {
-      for (final bad in ['', '{}', '[]', 'x', '{"kind":"sos"}']) {
+      for (final bad in ['', '{}', '[]', 'x', '{"message_type":"SOS"}']) {
         expect(decodePacket(bad, now), isNull);
       }
       expect(
           decodePacket(
-              encodeSos(make(expires: now.subtract(const Duration(hours: 1)))),
+              encodeMessage(
+                  make(expires: now.subtract(const Duration(hours: 1)))),
               now),
           isNull);
-      expect(decodePacket(encodeSos(make(hops: maxHops)), now), isNull);
+      expect(decodePacket(encodeMessage(make(hops: maxHops)), now), isNull);
     });
 
-    test('two phones: delivery, confirmation, no duplicates', () async {
-      final a = Fakes();
-      final b = Fakes('b' * 32);
+    Future<void> tick() => Future<void>.delayed(const Duration(milliseconds: 30));
+
+    test('two phones: code, chat, ACK, SOS alarm, queue and resend', () async {
+      final a = Fakes('11111111-1111-4111-8111-111111111111');
+      final b = Fakes('22222222-2222-4222-8222-222222222222');
       a.native.other = b.native;
       b.native.other = a.native;
-
       final phoneA = ProviderContainer(overrides: a.overrides);
       final phoneB = ProviderContainer(overrides: b.overrides);
       addTearDown(phoneA.dispose);
       addTearDown(phoneB.dispose);
+      final meshA = phoneA.read(meshProvider.notifier);
+      final meshB = phoneB.read(meshProvider.notifier);
 
-      // Created while there is no connection.
-      await a.sos.createTest('injury', null, 'TEST');
-      expect(a.sos.messages.single.status, statusCreated);
+      // Written before any connection: it waits.
+      await meshA.sendText('Салам');
+      expect(a.mesh.byText('Салам').status, DeliveryStatus.queued);
 
+      await meshB.start();
+      await meshA.start();
+      await tick();
+      expect(phoneA.read(meshProvider).peers.values.single.state,
+          PeerState.found);
+
+      // Nothing passes until both accept the same code.
+      await meshA.connect('peer');
+      await tick();
+      expect(phoneA.read(meshProvider).request?.code, '4821');
+      expect(phoneB.read(meshProvider).request?.incoming, isTrue);
+      await meshA.accept();
+      await tick();
+      expect(b.mesh.messages, isEmpty);
+      await meshB.accept();
+      await tick();
+
+      expect(phoneA.read(meshProvider).connected, hasLength(1));
+      expect(b.mesh.byText('Салам').status, DeliveryStatus.received);
+      expect(a.mesh.byText('Салам').status, DeliveryStatus.peerReceived);
+
+      // SOS without GPS still goes, and the other phone raises the alarm.
+      final sos = await meshA.sendSos('Сынган бут');
+      await tick();
+      expect(sos.hasLocation, isFalse);
+      expect(phoneB.read(meshProvider).alert?.id, sos.id);
+      expect(b.native.alarms, 1);
+      expect(a.mesh.byText('Сынган бут').status, DeliveryStatus.peerReceived);
+
+      // A copy that arrives again is confirmed but not stored twice.
+      await b.native.events.close().then((_) {}, onError: (_) {});
+      final before = b.mesh.messages.length;
+      await phoneB
+          .read(meshRepositoryProvider)
+          .insert(b.mesh.byText('Салам'));
+      expect(b.mesh.messages.length, before);
+    });
+
+    test('a lost connection queues messages until the next one', () async {
+      final a = Fakes('33333333-3333-4333-8333-333333333333');
+      final b = Fakes('44444444-4444-4444-8444-444444444444');
+      a.native.other = b.native;
+      b.native.other = a.native;
+      final phoneA = ProviderContainer(overrides: a.overrides);
+      final phoneB = ProviderContainer(overrides: b.overrides);
+      addTearDown(phoneA.dispose);
+      addTearDown(phoneB.dispose);
+      final meshA = phoneA.read(meshProvider.notifier);
+      final meshB = phoneB.read(meshProvider.notifier);
+      Future<void> link() async {
+        await meshA.connect('peer');
+        await tick();
+        await meshA.accept();
+        await meshB.accept();
+        await tick();
+      }
+
+      await meshB.start();
+      await meshA.start();
+      await tick();
+      await link();
+      await meshA.disconnect('peer');
+      await tick();
+      expect(phoneA.read(meshProvider).connected, isEmpty);
+
+      await meshA.sendText('Кайра');
+      expect(a.mesh.byText('Кайра').status, DeliveryStatus.queued);
+      await link();
+      expect(a.mesh.byText('Кайра').status, DeliveryStatus.peerReceived);
+      expect(b.mesh.messages.where((m) => m.text == 'Кайра'), hasLength(1));
+    });
+
+    test('a rejected code connects nothing', () async {
+      final a = Fakes('55555555-5555-4555-8555-555555555555');
+      final b = Fakes('66666666-6666-4666-8666-666666666666');
+      a.native.other = b.native;
+      b.native.other = a.native;
+      final phoneA = ProviderContainer(overrides: a.overrides);
+      final phoneB = ProviderContainer(overrides: b.overrides);
+      addTearDown(phoneA.dispose);
+      addTearDown(phoneB.dispose);
       await phoneB.read(meshProvider.notifier).start();
       await phoneA.read(meshProvider.notifier).start();
-      await Future<void>.delayed(const Duration(milliseconds: 100));
+      await tick();
+      await phoneA.read(meshProvider.notifier).connect('peer');
+      await tick();
+      await phoneB.read(meshProvider.notifier).reject();
+      await tick();
+      expect(phoneA.read(meshProvider).connected, isEmpty);
+      expect(phoneA.read(meshProvider).error, 'mesh.err_rejected');
+    });
 
-      expect(b.sos.messages, hasLength(1));
-      expect(b.sos.messages.single.status, statusIncoming);
-      expect(a.sos.messages.single.status, statusConfirmed);
-      expect(phoneB.read(meshProvider).lastReceived, isNotNull);
+    test('Bluetooth off and missing Play services are reported', () async {
+      final a = Fakes()..native.bluetooth = false;
+      final phone = ProviderContainer(overrides: a.overrides);
+      addTearDown(phone.dispose);
+      await phone.read(meshProvider.notifier).start();
+      expect(phone.read(meshProvider).mode, MeshMode.bluetoothOff);
 
-      // Sent once more: the second phone does not store it twice.
-      await phoneA
-          .read(meshProvider.notifier)
-          .broadcast(a.sos.messages.single);
-      await Future<void>.delayed(const Duration(milliseconds: 50));
-      expect(b.sos.messages, hasLength(1));
-      expect(a.sos.messages.single.status, statusConfirmed);
+      final b = Fakes()..native.playServices = false;
+      final other = ProviderContainer(overrides: b.overrides);
+      addTearDown(other.dispose);
+      await other.read(meshProvider.notifier).start();
+      expect(other.read(meshProvider).mode, MeshMode.noPlayServices);
     });
   });
 }

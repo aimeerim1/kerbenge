@@ -56,6 +56,31 @@ ml.CameraPosition fitRoute(MountainRoute route, Size size) {
   );
 }
 
+/// A smooth line through the route's points (Catmull-Rom). It only makes the
+/// scheme easier to read: it does not add knowledge of the real trail.
+List<ml.LatLng> smoothRoute(MountainRoute route, {int steps = 8}) {
+  final p = route.points;
+  if (p.length < 3) return [for (final x in p) ml.LatLng(x.lat, x.lng)];
+  final out = <ml.LatLng>[];
+  for (var i = 0; i < p.length - 1; i++) {
+    final p0 = p[i == 0 ? 0 : i - 1], p1 = p[i], p2 = p[i + 1];
+    final p3 = p[i + 2 < p.length ? i + 2 : p.length - 1];
+    for (var s = 0; s < steps; s++) {
+      final t = s / steps, t2 = t * t, t3 = t2 * t;
+      double f(double a, double b, double c, double d) =>
+          0.5 *
+          (2 * b +
+              (c - a) * t +
+              (2 * a - 5 * b + 4 * c - d) * t2 +
+              (3 * b - a - 3 * c + d) * t3);
+      out.add(ml.LatLng(f(p0.lat, p1.lat, p2.lat, p3.lat),
+          f(p0.lng, p1.lng, p2.lng, p3.lng)));
+    }
+  }
+  out.add(ml.LatLng(p.last.lat, p.last.lng));
+  return out;
+}
+
 class RouteMap extends ConsumerStatefulWidget {
   const RouteMap({
     super.key,
@@ -141,15 +166,22 @@ class _RouteMapState extends ConsumerState<RouteMap> {
     try {
       final focus = widget.focus;
       if (focus != null) {
+        final line = smoothRoute(focus);
         await c.addLine(ml.LineOptions(
-          geometry: [for (final p in focus.points) ml.LatLng(p.lat, p.lng)],
-          lineColor: '#FFFFFF',
-          lineWidth: 8,
-          lineOpacity: 0.7,
+          geometry: line,
+          lineColor: '#1C0B06',
+          lineWidth: 10,
+          lineOpacity: 0.35,
+          lineBlur: 2,
         ));
         await c.addLine(ml.LineOptions(
-          geometry: [for (final p in focus.points) ml.LatLng(p.lat, p.lng)],
-          lineColor: '#8F86CF',
+          geometry: line,
+          lineColor: '#FFFFFF',
+          lineWidth: 8,
+        ));
+        await c.addLine(ml.LineOptions(
+          geometry: line,
+          lineColor: '#FF5B37',
           lineWidth: 5,
         ));
         // The highest point, then the start on top of everything.
@@ -249,7 +281,7 @@ class _RouteMapState extends ConsumerState<RouteMap> {
           right: 12,
           top: widget.topInset,
           child: Column(children: [
-            if (focus != null)
+            if (focus != null && widget.interactive)
               _MapNote(t('map.scheme_only'), Icons.warning_amber_rounded),
             if (style == fallbackStyleAsset)
               _MapNote(t('map.no_tiles'), Icons.cloud_off),

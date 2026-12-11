@@ -95,6 +95,45 @@ class _Card extends ConsumerWidget {
                   ),
                 ),
               ),
+              const Positioned(
+                left: 0,
+                right: 0,
+                bottom: 0,
+                height: 90,
+                child: IgnorePointer(
+                  child: DecoratedBox(
+                    decoration: BoxDecoration(
+                      gradient: LinearGradient(
+                        begin: Alignment.topCenter,
+                        end: Alignment.bottomCenter,
+                        colors: [Color(0x000D0B0A), Color(0xAA0D0B0A)],
+                      ),
+                    ),
+                  ),
+                ),
+              ),
+              Positioned(
+                left: 10,
+                top: 10,
+                child: IgnorePointer(
+                  child: Wrap(spacing: 6, runSpacing: 6, children: [
+                    _Legend(AppColors.accent, t('map.start')),
+                    _Legend(AppColors.ochre,
+                        t('map.summit', {'m': groupDigits(route.maxAltitudeM)})),
+                  ]),
+                ),
+              ),
+              Positioned(
+                right: 10,
+                bottom: 22,
+                child: IgnorePointer(
+                  child: Text(t('map.scheme'),
+                      style: const TextStyle(
+                          color: AppColors.cream,
+                          fontSize: 12,
+                          fontWeight: FontWeight.w600)),
+                ),
+              ),
               Positioned(
                 left: 12,
                 bottom: 22,
@@ -205,4 +244,36 @@ class _GearLine extends ConsumerWidget {
       ),
     );
   }
+}
+
+class _Legend extends StatelessWidget {
+  const _Legend(this.color, this.label);
+  final Color color;
+  final String label;
+
+  @override
+  Widget build(BuildContext context) => Container(
+        padding: const EdgeInsets.fromLTRB(8, 5, 10, 5),
+        decoration: BoxDecoration(
+          color: const Color(0xD90D0B0A),
+          borderRadius: BorderRadius.circular(14),
+        ),
+        child: Row(mainAxisSize: MainAxisSize.min, children: [
+          Container(
+            width: 12,
+            height: 12,
+            decoration: BoxDecoration(
+              color: color,
+              shape: BoxShape.circle,
+              border: Border.all(color: Colors.white, width: 2),
+            ),
+          ),
+          const SizedBox(width: 6),
+          Text(label,
+              style: const TextStyle(
+                  color: AppColors.cream,
+                  fontSize: 12,
+                  fontWeight: FontWeight.w700)),
+        ]),
+      );
 }

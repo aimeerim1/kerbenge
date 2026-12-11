@@ -8,11 +8,12 @@ import '../../../core/theme/app_theme.dart';
 import '../../../core/widgets/ui.dart';
 import '../../localization/localization.dart';
 import '../../mesh_network/application/mesh_controller.dart';
+import '../../mesh_network/data/mesh_repository.dart';
+import '../../mesh_network/domain/mesh_message.dart';
 import '../../mesh_network/presentation/mesh_panel.dart';
 import '../../profile/data/profile_repository.dart';
-import '../data/sos_repository.dart';
 
-/// The SOS message is a TEST that goes to nearby phones only. The call and SMS
+/// The SOS message is a TEST that goes to nearby phones only (SafeMesh). The call and SMS
 /// buttons open the phone's own apps. The screen must never suggest that
 /// rescuers have been notified.
 class SosScreen extends ConsumerStatefulWidget {
@@ -27,22 +28,46 @@ class _SosScreenState extends ConsumerState<SosScreen> {
   String _type = _types.first;
   bool _saving = false;
 
+  final _description = TextEditingController();
+
+  @override
+  void dispose() {
+    _description.dispose();
+    super.dispose();
+  }
+
   Future<void> _create() async {
     final t = ref.read(trProvider);
+    final yes = await showDialog<bool>(
+      context: context,
+      builder: (dialog) => AlertDialog(
+        icon: const Icon(Icons.sos, color: AppColors.emergency, size: 40),
+        title: Text(t('sos.confirm_title')),
+        content: Text(t('sos.confirm_text')),
+        actions: [
+          TextButton(
+              onPressed: () => Navigator.pop(dialog, false),
+              child: Text(t('common.cancel'))),
+          FilledButton(
+              key: const Key('sos_confirm'),
+              style: FilledButton.styleFrom(
+                  backgroundColor: AppColors.emergency,
+                  foregroundColor: Colors.white),
+              onPressed: () => Navigator.pop(dialog, true),
+              child: Text(t('sos.send'))),
+        ],
+      ),
+    );
+    if (yes != true || !mounted) return;
     setState(() => _saving = true);
     var key = 'sos.saved';
     try {
-      // A message without coordinates is still better than none.
-      final fix = ref.read(locationProvider).valueOrNull;
-      final name = ref.read(profileProvider).valueOrNull?.name.trim() ?? '';
-      final message = await ref
-          .read(sosRepositoryProvider)
-          .createTest(_type, fix, name.isEmpty ? 'TEST' : 'TEST, $name');
-      ref.invalidate(sosMessagesProvider);
-      if (ref.read(meshProvider).peers.isNotEmpty) {
-        await ref.read(meshProvider.notifier).broadcast(message);
-        key = 'sos.passed';
-      }
+      final description = [
+        t('sos.$_type'),
+        if (_description.text.trim().isNotEmpty) _description.text.trim(),
+      ].join('. ');
+      await ref.read(meshProvider.notifier).sendSos(description);
+      if (ref.read(meshProvider).connected.isNotEmpty) key = 'sos.passed';
     } catch (e) {
       debugPrint('SOS message failed: $e');
       key = 'common.error';
@@ -85,8 +110,14 @@ class _SosScreenState extends ConsumerState<SosScreen> {
     final fix = location.valueOrNull;
     final error = location.error;
     final profile = ref.watch(profileProvider).valueOrNull;
-    final messages =
-        ref.watch(sosMessagesProvider).valueOrNull ?? const <SosMessage>[];
+    final messages = [
+      for (final m in ref.watch(meshMessagesProvider).valueOrNull ??
+          const <MeshMessage>[])
+        if (m.type == MeshType.sos) m,
+    ].reversed.toList();
+    final MeshMessage? lastOut = messages
+        .where((m) => !m.incoming)
+        .fold<MeshMessage?>(null, (a, b) => a ?? b);
     final text = Theme.of(context).textTheme;
 
     final String status;
@@ -192,10 +223,39 @@ class _SosScreenState extends ConsumerState<SosScreen> {
                 onSelected: (_) => setState(() => _type = type),
               ),
           ]),
+          const SizedBox(height: 12),
+          TextField(
+            key: const Key('sos_description'),
+            controller: _description,
+            maxLines: 3,
+            maxLength: 300,
+            decoration: InputDecoration(labelText: t('sos.description')),
+          ),
           SectionTitle(t('sos.mesh'), ornament: false),
           NoticeBox(t('sos.test_mode'),
               color: AppColors.warning, icon: Icons.science_outlined),
           const MeshPanel(),
+          if (lastOut != null) ...[
+            const SizedBox(height: 10),
+            AppCard(
+              child: Row(children: [
+                Icon(statusIcon(lastOut.status),
+                    color: statusColor(lastOut.status)),
+                const SizedBox(width: 12),
+                Expanded(
+                  child: Column(
+                      crossAxisAlignment: CrossAxisAlignment.start,
+                      children: [
+                        Text(t('sos.last_status'),
+                            style: Theme.of(context).textTheme.bodySmall),
+                        Text(t('mesh.st.${statusName(lastOut.status)}'),
+                            style:
+                                const TextStyle(fontWeight: FontWeight.w700)),
+                      ]),
+                ),
+              ]),
+            ),
+          ],
           const SizedBox(height: 24),
           Center(
             child: SizedBox(
@@ -220,10 +280,10 @@ class _SosScreenState extends ConsumerState<SosScreen> {
                 padding: const EdgeInsets.only(bottom: 8),
                 child: AppCard(
                   child: Text([
-                    '${formatDateTime(m.time)}  ·  ${t('sos.${m.type}')}',
-                    if (m.incoming && m.text.isNotEmpty) m.text,
-                    if (m.coordinates != null) m.coordinates!,
-                    t('sos.status.${m.status}'),
+                    '${formatDateTime(m.time)}  ·  ${t(m.incoming ? 'mesh.from_other' : 'mesh.from_me')}',
+                    if (m.text.isNotEmpty) m.text,
+                    m.coordinates ?? t('mesh.no_coords'),
+                    t('mesh.st.${statusName(m.status)}'),
                   ].join('\n')),
                 ),
               ),
