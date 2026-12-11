@@ -298,35 +298,11 @@ class _FilterSheet extends ConsumerWidget {
 /// The address of the SafeCrowd server (backend/README.md).
 Future<void> showServerDialog(BuildContext context, WidgetRef ref) async {
   final t = ref.read(trProvider);
-  final c = TextEditingController(
-      text: ref.read(crowdSyncProvider).serverUrl ?? 'http://');
   final url = await showDialog<String>(
     context: context,
-    builder: (d) => AlertDialog(
-      title: Text(t('hz.server')),
-      content: Column(mainAxisSize: MainAxisSize.min, children: [
-        Text(t('hz.server_text')),
-        const SizedBox(height: 12),
-        TextField(
-          key: const Key('server_url'),
-          controller: c,
-          keyboardType: TextInputType.url,
-          autocorrect: false,
-          decoration: const InputDecoration(hintText: 'http://192.168.1.10:8000'),
-        ),
-      ]),
-      actions: [
-        TextButton(
-            onPressed: () => Navigator.pop(d, ''),
-            child: Text(t('hz.server_clear'))),
-        FilledButton(
-            key: const Key('server_save'),
-            onPressed: () => Navigator.pop(d, c.text),
-            child: Text(t('common.save'))),
-      ],
-    ),
+    builder: (_) =>
+        _ServerDialog(t, ref.read(crowdSyncProvider).serverUrl ?? 'http://'),
   );
-  c.dispose();
   if (url == null) return;
   final clean = url.trim();
   final parsed = Uri.tryParse(clean);
@@ -342,5 +318,54 @@ Future<void> showServerDialog(BuildContext context, WidgetRef ref) async {
   if (context.mounted && clean.isNotEmpty) {
     showMessage(context,
         s.error == null ? t('hz.server_ok') : t('hz.err.${s.error!.name}'));
+  }
+}
+
+/// Owns its text controller for as long as the dialog is on screen.
+class _ServerDialog extends StatefulWidget {
+  const _ServerDialog(this.t, this.initial);
+  final Tr t;
+  final String initial;
+
+  @override
+  State<_ServerDialog> createState() => _ServerDialogState();
+}
+
+class _ServerDialogState extends State<_ServerDialog> {
+  late final _c = TextEditingController(text: widget.initial);
+
+  @override
+  void dispose() {
+    _c.dispose();
+    super.dispose();
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    final t = widget.t;
+    return AlertDialog(
+      title: Text(t('hz.server')),
+      content: Column(mainAxisSize: MainAxisSize.min, children: [
+        Text(t('hz.server_text')),
+        const SizedBox(height: 12),
+        TextField(
+          key: const Key('server_url'),
+          controller: _c,
+          keyboardType: TextInputType.url,
+          autocorrect: false,
+          decoration:
+              const InputDecoration(hintText: 'http://192.168.1.10:8000'),
+        ),
+      ]),
+      actions: [
+        TextButton(
+            onPressed: () => Navigator.pop(context, ''),
+            child: Text(t('hz.server_clear'))),
+        FilledButton(
+            key: const Key('server_save'),
+            onPressed: () => Navigator.pop(context, _c.text),
+            child: Text(t('common.save'))),
+      ],
+    );
   }
 }

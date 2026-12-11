@@ -536,57 +536,17 @@ class _TripBodyState extends ConsumerState<_TripBody> {
     final profile = ref.read(profileProvider).valueOrNull;
     final name = profile?.name.trim() ?? '';
     if (name.isEmpty) { showMessage(context, t('tg.need_name')); return; }
-    final phone = TextEditingController(
-        text: await ref.read(myTogetherPhoneProvider.future));
-    final message = TextEditingController();
-    var adult = (profile?.age ?? 0) >= 18;
+    final savedPhone = await ref.read(myTogetherPhoneProvider.future);
     if (!mounted) return;
-    final ok = await showDialog<bool>(
+    final r = await showDialog<({String phone, String message, bool adult})>(
       context: context,
-      builder: (d) => StatefulBuilder(
-        builder: (d, set) => AlertDialog(
-          title: Text(t('tg.join_title')),
-          content: SingleChildScrollView(
-            child: Column(mainAxisSize: MainAxisSize.min, children: [
-              Text(t('tg.join_text')),
-              TextField(
-                key: const Key('tg_join_phone'),
-                controller: phone,
-                keyboardType: TextInputType.phone,
-                decoration: InputDecoration(
-                    labelText: t('tg.phone'), helperText: t('tg.phone_note')),
-              ),
-              TextField(
-                controller: message,
-                maxLength: 500,
-                decoration: InputDecoration(labelText: t('tg.join_message')),
-              ),
-              CheckboxListTile(
-                key: const Key('tg_adult'),
-                contentPadding: EdgeInsets.zero,
-                value: adult,
-                onChanged: (v) => set(() => adult = v ?? false),
-                title: Text(t('tg.adult')),
-              ),
-            ]),
-          ),
-          actions: [
-            TextButton(
-                onPressed: () => Navigator.pop(d, false),
-                child: Text(t('common.cancel'))),
-            FilledButton(
-                key: const Key('tg_join_send'),
-                onPressed: () => Navigator.pop(d, true),
-                child: Text(t('tg.join'))),
-          ],
-        ),
-      ),
+      builder: (_) => _JoinDialog(
+          phone: savedPhone, adult: (profile?.age ?? 0) >= 18),
     );
-    final phoneText = phone.text;
-    final messageText = message.text;
-    phone.dispose();
-    message.dispose();
-    if (ok != true || !mounted) return;
+    if (r == null || !mounted) return;
+    final phoneText = r.phone;
+    final messageText = r.message;
+    final adult = r.adult;
     if (!adult) { showMessage(context, t('tg.adult_only')); return; }
     if (!phonePattern.hasMatch(phoneText.trim())) {
       { showMessage(context, t('tg.need_phone')); return; }
@@ -604,26 +564,10 @@ class _TripBodyState extends ConsumerState<_TripBody> {
 
   Future<void> _report() async {
     final t = ref.read(trProvider);
-    final c = TextEditingController();
     final reason = await showDialog<String>(
       context: context,
-      builder: (d) => AlertDialog(
-        title: Text(t('tg.report')),
-        content: TextField(
-            controller: c,
-            maxLength: 500,
-            decoration: InputDecoration(hintText: t('tg.report_hint'))),
-        actions: [
-          TextButton(
-              onPressed: () => Navigator.pop(d),
-              child: Text(t('common.cancel'))),
-          FilledButton(
-              onPressed: () => Navigator.pop(d, c.text),
-              child: Text(t('tg.report'))),
-        ],
-      ),
+      builder: (_) => _ReportDialog(t),
     );
-    c.dispose();
     if (reason == null || reason.trim().length < 3) return;
     await _run(() => ref.read(togetherActionsProvider).report(widget.g.id, reason.trim()),
         'tg.reported');
@@ -924,6 +868,110 @@ class _Chat extends ConsumerWidget {
                   ),
                 ),
             ]),
+    );
+  }
+}
+
+/// The controllers live as long as the dialog, including its closing
+/// animation.
+class _JoinDialog extends ConsumerStatefulWidget {
+  const _JoinDialog({required this.phone, required this.adult});
+  final String phone;
+  final bool adult;
+
+  @override
+  ConsumerState<_JoinDialog> createState() => _JoinDialogState();
+}
+
+class _JoinDialogState extends ConsumerState<_JoinDialog> {
+  late final _phone = TextEditingController(text: widget.phone);
+  final _message = TextEditingController();
+  late bool _adult = widget.adult;
+
+  @override
+  void dispose() {
+    _phone.dispose();
+    _message.dispose();
+    super.dispose();
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    final t = ref.watch(trProvider);
+    return AlertDialog(
+      title: Text(t('tg.join_title')),
+      content: SingleChildScrollView(
+        child: Column(mainAxisSize: MainAxisSize.min, children: [
+          Text(t('tg.join_text')),
+          TextField(
+            key: const Key('tg_join_phone'),
+            controller: _phone,
+            keyboardType: TextInputType.phone,
+            decoration: InputDecoration(
+                labelText: t('tg.phone'), helperText: t('tg.phone_note')),
+          ),
+          TextField(
+            controller: _message,
+            maxLength: 500,
+            decoration: InputDecoration(labelText: t('tg.join_message')),
+          ),
+          CheckboxListTile(
+            key: const Key('tg_adult'),
+            contentPadding: EdgeInsets.zero,
+            value: _adult,
+            onChanged: (v) => setState(() => _adult = v ?? false),
+            title: Text(t('tg.adult')),
+          ),
+        ]),
+      ),
+      actions: [
+        TextButton(
+            onPressed: () => Navigator.pop(context),
+            child: Text(t('common.cancel'))),
+        FilledButton(
+            key: const Key('tg_join_send'),
+            onPressed: () => Navigator.pop(context,
+                (phone: _phone.text, message: _message.text, adult: _adult)),
+            child: Text(t('tg.join'))),
+      ],
+    );
+  }
+}
+
+class _ReportDialog extends StatefulWidget {
+  const _ReportDialog(this.t);
+  final Tr t;
+
+  @override
+  State<_ReportDialog> createState() => _ReportDialogState();
+}
+
+class _ReportDialogState extends State<_ReportDialog> {
+  final _c = TextEditingController();
+
+  @override
+  void dispose() {
+    _c.dispose();
+    super.dispose();
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    final t = widget.t;
+    return AlertDialog(
+      title: Text(t('tg.report')),
+      content: TextField(
+          controller: _c,
+          maxLength: 500,
+          decoration: InputDecoration(hintText: t('tg.report_hint'))),
+      actions: [
+        TextButton(
+            onPressed: () => Navigator.pop(context),
+            child: Text(t('common.cancel'))),
+        FilledButton(
+            onPressed: () => Navigator.pop(context, _c.text),
+            child: Text(t('tg.report'))),
+      ],
     );
   }
 }
